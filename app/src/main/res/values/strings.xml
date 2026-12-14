@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">瞬幕</string>
+    <string name="wallpaper_service_label">瞬幕动态壁纸</string>
+    <string name="wallpaper_service_description">零功耗事件驱动本地高清壁纸引擎，支持平滑过渡、多分组轮播与桌面快捷方式。</string>
+</resources>
