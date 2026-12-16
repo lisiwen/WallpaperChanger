@@ -188,7 +188,7 @@ private fun AlbumCoverCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(168.dp)
+                .height(220.dp)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
         ) {
             if (coverFile != null) {

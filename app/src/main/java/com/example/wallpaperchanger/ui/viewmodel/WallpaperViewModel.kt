@@ -14,6 +14,7 @@ import com.example.wallpaperchanger.data.local.entity.GroupWithFolders
 import com.example.wallpaperchanger.data.local.entity.ScheduleRuleEntity
 import com.example.wallpaperchanger.data.local.entity.ScheduleRuleType
 import com.example.wallpaperchanger.data.local.entity.ScheduledAlarmRuleEntity
+import com.example.wallpaperchanger.data.local.entity.TodoItemEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperConfigEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperFolderEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperGroupEntity
@@ -71,6 +72,22 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _confirmDeleteImage = MutableStateFlow(AppPreferences.getInstance(appContext).isConfirmDeleteImage())
+    val confirmDeleteImage: StateFlow<Boolean> = _confirmDeleteImage.asStateFlow()
+
+    fun setConfirmDeleteImage(enabled: Boolean) {
+        AppPreferences.getInstance(appContext).setConfirmDeleteImage(enabled)
+        _confirmDeleteImage.value = enabled
+    }
+
+    private val _viewerInfoAtBottom = MutableStateFlow(AppPreferences.getInstance(appContext).isViewerInfoAtBottom())
+    val viewerInfoAtBottom: StateFlow<Boolean> = _viewerInfoAtBottom.asStateFlow()
+
+    fun setViewerInfoAtBottom(atBottom: Boolean) {
+        AppPreferences.getInstance(appContext).setViewerInfoAtBottom(atBottom)
+        _viewerInfoAtBottom.value = atBottom
+    }
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -290,6 +307,15 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateFxElementScale(scalePercent: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateConfig {
+                it.copy(fxElementScalePercent = scalePercent.coerceIn(25, 150))
+            }
+            WallpaperControlBus.notifySettingsChanged(appContext)
+        }
+    }
+
     fun updateIntervalMinutes(minutes: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateConfig { it.copy(intervalMinutes = minutes) }
@@ -339,6 +365,36 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateGravityParallaxIntensity(percent: Int) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateConfig { it.copy(gravityParallaxIntensity = percent.coerceIn(50, 250)) }
+            WallpaperControlBus.notifySettingsChanged(appContext)
+        }
+    }
+
+    fun updateGravityOptions(
+        is3dEnabled: Boolean? = null,
+        rollEnabled: Boolean? = null,
+        specularEnabled: Boolean? = null,
+        specularIntensity: Int? = null,
+        sensitivityPercent: Int? = null,
+        autoCenterEnabled: Boolean? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateConfig { cfg ->
+                cfg.copy(
+                    gravity3dEnabled = is3dEnabled ?: cfg.gravity3dEnabled,
+                    gravityRollEnabled = rollEnabled ?: cfg.gravityRollEnabled,
+                    gravitySpecularEnabled = specularEnabled ?: cfg.gravitySpecularEnabled,
+                    gravitySpecularIntensity = specularIntensity?.coerceIn(5, 80) ?: cfg.gravitySpecularIntensity,
+                    gravitySensitivityPercent = sensitivityPercent?.coerceIn(50, 200) ?: cfg.gravitySensitivityPercent,
+                    gravityAutoCenterEnabled = autoCenterEnabled ?: cfg.gravityAutoCenterEnabled
+                )
+            }
+            WallpaperControlBus.notifySettingsChanged(appContext)
+        }
+    }
+
     fun updateAutoRescanHours(hours: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateConfig { it.copy(autoRescanHours = hours.coerceAtLeast(0)) }
@@ -348,6 +404,18 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateDimPercent(percent: Int) {
         viewModelScope.launch(Dispatchers.IO) {
             repository.updateConfig { it.copy(dimPercent = percent.coerceIn(0, 80)) }
+            WallpaperControlBus.notifySettingsChanged(appContext)
+        }
+    }
+
+    fun updateWallpaperMaterial(materialName: String, alphaPercent: Int? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.updateConfig { cfg ->
+                cfg.copy(
+                    wallpaperMaterialName = materialName,
+                    wallpaperMaterialAlpha = alphaPercent?.coerceIn(0, 100) ?: cfg.wallpaperMaterialAlpha
+                )
+            }
             WallpaperControlBus.notifySettingsChanged(appContext)
         }
     }
@@ -461,6 +529,48 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
     fun deleteRule(rule: ScheduleRuleEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             dao.deleteRule(rule)
+        }
+    }
+
+    suspend fun locateWallpaper(filePath: String?): com.example.wallpaperchanger.core.storage.WallpaperLocateResult? {
+        return com.example.wallpaperchanger.core.storage.WallpaperFileActions.locateWallpaper(appContext, filePath)
+    }
+
+    fun moveWallpaperImage(
+        sourcePath: String,
+        targetFolder: WallpaperFolderEntity,
+        onComplete: (Result<String>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = com.example.wallpaperchanger.core.storage.WallpaperFileActions.moveWallpaper(
+                appContext,
+                sourcePath,
+                targetFolder
+            )
+            result.onSuccess {
+                _statusMessage.value = "已移动到「${targetFolder.displayName}」"
+            }.onFailure { err ->
+                _statusMessage.value = err.message ?: "移动失败"
+            }
+            onComplete(result)
+        }
+    }
+
+    fun deleteWallpaperImage(
+        filePath: String,
+        onComplete: (Result<Boolean>) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val result = com.example.wallpaperchanger.core.storage.WallpaperFileActions.deleteWallpaper(
+                appContext,
+                filePath
+            )
+            result.onSuccess {
+                _statusMessage.value = "已删除壁纸文件"
+            }.onFailure { err ->
+                _statusMessage.value = err.message ?: "删除失败"
+            }
+            onComplete(result)
         }
     }
 }

@@ -94,6 +94,10 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                 WallpaperControlBus.requestNextWallpaper(context)
             }
 
+            ShortcutActionType.PREVIOUS_WALLPAPER -> {
+                WallpaperControlBus.requestPreviousWallpaper(context)
+            }
+
             ShortcutActionType.PICK_WALLPAPER -> {
                 launchOverlayOrFallback(context, ShortcutOverlayService.MODE_WALLPAPER_PICKER)
             }
@@ -112,6 +116,10 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
 
             ShortcutActionType.FOLDER_PICKER -> {
                 launchOverlayOrFallback(context, ShortcutOverlayService.MODE_FOLDER_PICKER)
+            }
+
+            ShortcutActionType.OPEN_MENU -> {
+                launchOverlayOrFallback(context, ShortcutOverlayService.MODE_WALLPAPER_MENU)
             }
 
             ShortcutActionType.VIEW_ORIGINAL -> {
@@ -162,6 +170,47 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                 }
             }
 
+            ShortcutActionType.LOCATE_IN_APP -> {
+                val pendingResult = goAsync()
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val path = WallpaperRepository.getInstance(appContext)
+                            .getOrCreateConfig()
+                            .currentWallpaperPath
+                        withContext(Dispatchers.Main) {
+                            appContext.startActivity(
+                                Intent(appContext, com.example.wallpaperchanger.MainActivity::class.java).apply {
+                                    if (!path.isNullOrBlank()) {
+                                        putExtra(com.example.wallpaperchanger.MainActivity.EXTRA_LOCATE_WALLPAPER_PATH, path)
+                                    }
+                                    addFlags(
+                                        Intent.FLAG_ACTIVITY_NEW_TASK or
+                                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                    )
+                                }
+                            )
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
+            ShortcutActionType.OPEN_SETTINGS -> {
+                context.startActivity(
+                    Intent(context, com.example.wallpaperchanger.MainActivity::class.java).apply {
+                        putExtra(com.example.wallpaperchanger.MainActivity.EXTRA_INITIAL_TAB, 2)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+                )
+            }
+
             ShortcutActionType.OPEN_APP -> {
                 val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
                     ?: Intent(context, com.example.wallpaperchanger.MainActivity::class.java)
@@ -181,10 +230,10 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                 }
             )
         } else {
-            val action = if (mode == ShortcutOverlayService.MODE_FOLDER_PICKER) {
-                ShortcutHelper.ACTION_FOLDER_PICKER
-            } else {
-                ShortcutHelper.ACTION_PICK_WALLPAPER
+            val action = when (mode) {
+                ShortcutOverlayService.MODE_FOLDER_PICKER -> ShortcutHelper.ACTION_FOLDER_PICKER
+                ShortcutOverlayService.MODE_WALLPAPER_MENU -> ShortcutPickerDialogActivity.ACTION_WALLPAPER_MENU
+                else -> ShortcutHelper.ACTION_PICK_WALLPAPER
             }
             context.startActivity(
                 Intent(context, ShortcutPickerDialogActivity::class.java).apply {
@@ -309,6 +358,7 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
 
             val clickIntent = Intent(context, WallpaperSingleWidgetProvider::class.java).apply {
                 action = ACTION_SINGLE_WIDGET_CLICK
+                addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
             }
             val pendingIntent = PendingIntent.getBroadcast(

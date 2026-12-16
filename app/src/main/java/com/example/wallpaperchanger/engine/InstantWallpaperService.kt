@@ -9,8 +9,10 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.wallpaper.WallpaperService
+import android.view.Choreographer
 import android.view.Display
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -20,6 +22,7 @@ import com.example.wallpaperchanger.core.bitmap.BitmapDecoder
 import com.example.wallpaperchanger.data.local.WallpaperDatabase
 import com.example.wallpaperchanger.data.preferences.TransitionEffect
 import com.example.wallpaperchanger.data.preferences.WallpaperScaleMode
+import com.example.wallpaperchanger.widget.ClockPlateMaterial
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,11 +46,29 @@ class InstantWallpaperService : WallpaperService() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) {
-                serviceScope.launch {
-                    val config = withContext(Dispatchers.IO) { repository.getOrCreateConfig() }
-                    if (!config.isPaused && config.changeOnUnlock) {
-                        triggerNextWallpaperOnAllEngines()
+            when (intent.action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    activeEngines.forEach {
+                        it.resetParallaxBaseline()
+                        it.onLockOrScreenStateChanged()
+                    }
+                }
+                Intent.ACTION_SCREEN_ON -> {
+                    activeEngines.forEach {
+                        it.resetParallaxBaseline()
+                        it.onLockOrScreenStateChanged()
+                    }
+                }
+                Intent.ACTION_USER_PRESENT -> {
+                    activeEngines.forEach {
+                        it.resetParallaxBaseline()
+                        it.onLockOrScreenStateChanged()
+                    }
+                    serviceScope.launch {
+                        val config = withContext(Dispatchers.IO) { repository.getOrCreateConfig() }
+                        if (!config.isPaused && config.changeOnUnlock) {
+                            triggerNextWallpaperOnAllEngines()
+                        }
                     }
                 }
             }
@@ -59,6 +80,10 @@ class InstantWallpaperService : WallpaperService() {
             when (intent.action) {
                 WallpaperControlBus.ACTION_COMMAND_NEXT -> {
                     triggerNextWallpaperOnAllEngines()
+                }
+
+                WallpaperControlBus.ACTION_COMMAND_PREVIOUS -> {
+                    triggerPreviousWallpaperOnAllEngines()
                 }
 
                 WallpaperControlBus.ACTION_COMMAND_SET_PATH -> {
@@ -86,6 +111,10 @@ class InstantWallpaperService : WallpaperService() {
                 WallpaperControlBus.ACTION_COMMAND_RELOAD_SETTINGS -> {
                     activeEngines.forEach { it.refreshCachedSettings() }
                 }
+
+                WallpaperControlBus.ACTION_COMMAND_SHAKE_PARTICLES -> {
+                    activeEngines.forEach { it.triggerShakeParticles() }
+                }
             }
         }
     }
@@ -95,7 +124,11 @@ class InstantWallpaperService : WallpaperService() {
         repository = WallpaperRepository.getInstance(applicationContext)
 
         if (!unlockReceiverRegistered) {
-            val unlockFilter = IntentFilter(Intent.ACTION_USER_PRESENT)
+            val unlockFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_USER_PRESENT)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_SCREEN_ON)
+            }
             ContextCompat.registerReceiver(
                 this,
                 unlockReceiver,
@@ -108,11 +141,13 @@ class InstantWallpaperService : WallpaperService() {
         if (!commandReceiverRegistered) {
             val commandFilter = IntentFilter().apply {
                 addAction(WallpaperControlBus.ACTION_COMMAND_NEXT)
+                addAction(WallpaperControlBus.ACTION_COMMAND_PREVIOUS)
                 addAction(WallpaperControlBus.ACTION_COMMAND_SET_PATH)
                 addAction(WallpaperControlBus.ACTION_COMMAND_SWITCH_GROUP)
                 addAction(WallpaperControlBus.ACTION_COMMAND_SWITCH_FOLDERS)
                 addAction(WallpaperControlBus.ACTION_COMMAND_NEXT_ALBUM)
                 addAction(WallpaperControlBus.ACTION_COMMAND_RELOAD_SETTINGS)
+                addAction(WallpaperControlBus.ACTION_COMMAND_SHAKE_PARTICLES)
             }
             ContextCompat.registerReceiver(
                 this,
@@ -149,16 +184,64 @@ class InstantWallpaperService : WallpaperService() {
         return engine
     }
 
+    private val wallpaperHistory = ArrayDeque<String>()
+    private var currentDisplayedPath: String? = null
+
+    private fun recordHistoryBeforeSwitch(newPath: String) {
+        val cur = currentDisplayedPath
+        if (!cur.isNullOrBlank() && cur != newPath) {
+            if (wallpaperHistory.lastOrNull() != cur) {
+                wallpaperHistory.addLast(cur)
+                while (wallpaperHistory.size > 30) wallpaperHistory.removeFirst()
+            }
+        }
+        currentDisplayedPath = newPath
+    }
+
     private fun triggerNextWallpaperOnAllEngines() {
+        if (activeEngines.any { it.finishOngoingTransitionIfAny() }) {
+            return
+        }
         serviceScope.launch {
             val (nextPath, fxSpec) = withContext(Dispatchers.IO) {
+                val cur = repository.getOrCreateConfig().currentWallpaperPath
+                if (currentDisplayedPath == null) currentDisplayedPath = cur
                 val path = repository.pickNextWallpaper()
                 val spec = repository.resolveNextFxSpec()
                 path to spec
             }
             if (nextPath != null) {
+                recordHistoryBeforeSwitch(nextPath)
                 activeEngines.forEach { it.loadAndDisplay(nextPath, animate = true, fxSpec = fxSpec) }
             }
+        }
+    }
+
+    private fun triggerPreviousWallpaperOnAllEngines() {
+        if (activeEngines.any { it.finishOngoingTransitionIfAny() }) {
+            return
+        }
+        serviceScope.launch {
+            var prevPath: String? = null
+            while (wallpaperHistory.isNotEmpty()) {
+                val candidate = wallpaperHistory.removeLast()
+                if (File(candidate).isFile) {
+                    prevPath = candidate
+                    break
+                }
+            }
+            if (prevPath == null) {
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(applicationContext, "暂无上一张壁纸记录", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+            val fxSpec = withContext(Dispatchers.IO) {
+                repository.recordDisplayedWallpaper(prevPath)
+                repository.resolveNextFxSpec()
+            }
+            currentDisplayedPath = prevPath
+            activeEngines.forEach { it.loadAndDisplay(prevPath, animate = true, fxSpec = fxSpec) }
         }
     }
 
@@ -194,11 +277,13 @@ class InstantWallpaperService : WallpaperService() {
     private fun triggerSwitchFoldersOnAllEngines(folderIds: List<Long>) {
         serviceScope.launch {
             val (nextPath, fxSpec) = withContext(Dispatchers.IO) {
-                val dao = WallpaperDatabase.getInstance(applicationContext).wallpaperDao()
-                for (id in folderIds) {
-                    if (id > 0L) dao.setFolderEnabled(id, true)
+                val validIds = folderIds.filter { it > 0L }
+                if (validIds.isNotEmpty()) {
+                    val dao = WallpaperDatabase.getInstance(applicationContext).wallpaperDao()
+                    dao.setOnlyFoldersEnabled(validIds)
+                    repository.updateConfig { it.copy(activeFolderId = -1L) }
                 }
-                val path = repository.pickNextWallpaper(folderIdsOverride = folderIds)
+                val path = repository.pickNextWallpaper(folderIdsOverride = validIds)
                 val spec = repository.resolveNextFxSpec()
                 path to spec
             }
@@ -214,10 +299,10 @@ class InstantWallpaperService : WallpaperService() {
                 val dao = WallpaperDatabase.getInstance(applicationContext).wallpaperDao()
                 val folders = dao.getAllFolders().filter { it.imageCount > 0 }
                 if (folders.isEmpty()) return@withContext null to null
-                val currentFolderId = repository.getOrCreateConfig().activeFolderId
-                val curIdx = folders.indexOfFirst { it.id == currentFolderId }
-                val nextFolder = folders[(curIdx + 1).mod(folders.size)]
-                dao.setFolderEnabled(nextFolder.id, true)
+                val enabledIdx = folders.indexOfFirst { it.isEnabled }
+                val nextFolder = folders[(enabledIdx + 1).mod(folders.size)]
+                dao.setOnlyFoldersEnabled(listOf(nextFolder.id))
+                repository.updateConfig { it.copy(activeFolderId = -1L) }
                 val path = repository.pickNextWallpaper(folderIdsOverride = listOf(nextFolder.id))
                 val spec = repository.resolveNextFxSpec()
                 path to spec
@@ -231,57 +316,172 @@ class InstantWallpaperService : WallpaperService() {
     inner class InstantEngine : Engine() {
 
         private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private fun currentDisplayRefreshRate(): Float {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+            return dm?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 120f
+        }
+
         private val renderer = WallpaperRenderer(
             holderProvider = { surfaceHolder },
             isVisibleProvider = { isVisible },
-            displayRefreshRateProvider = {
-                val dm = getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
-                dm?.getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 120f
-            }
+            displayRefreshRateProvider = { currentDisplayRefreshRate() }
         )
 
         private var loadJob: Job? = null
         private var currentPath: String? = null
+        @Volatile
+        private var skipNextAnimation: Boolean = false
 
         @Volatile
         private var doubleTapEnabled: Boolean = true
 
         @Volatile
         private var gravityParallaxEnabled: Boolean = false
+        private var gravityParallaxIntensity: Int = 130
+        private var gravitySensitivityPercent: Int = 100
+        private var gravityAutoCenterEnabled: Boolean = true
+        private var particleLoopRunning = false
+        private var glassLightSensorRegistered = false
+        private val glassRotMatrix = FloatArray(9)
+        private val glassOrientation = FloatArray(3)
+        private val glassLightListener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (!isActiveOnDesktop()) return
+                SensorManager.getRotationMatrixFromVector(glassRotMatrix, event.values)
+                SensorManager.getOrientation(glassRotMatrix, glassOrientation)
+                val angle = -0.78f + glassOrientation[2] * 1.4f - glassOrientation[1] * 0.6f
+                renderer.particleOverlay.updateGlassLightAngle(angle)
+                if (!particleLoopRunning && !renderer.isTransitionRunning()) {
+                    renderer.drawStaticFrame()
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+        private val choreographer = Choreographer.getInstance()
+        private val powerManager by lazy {
+            getSystemService(Context.POWER_SERVICE) as? PowerManager
+        }
+
+        private fun isScreenInteractive(): Boolean {
+            return powerManager?.isInteractive ?: true
+        }
+
+        private fun isActiveOnDesktop(): Boolean {
+            return isVisible && isScreenInteractive()
+        }
+
+        private val particleFrameCallback = object : Choreographer.FrameCallback {
+            override fun doFrame(frameTimeNanos: Long) {
+                if (!particleLoopRunning || !isActiveOnDesktop() || !renderer.particleOverlay.isActive()) {
+                    particleLoopRunning = false
+                    return
+                }
+                if (!renderer.isTransitionRunning()) {
+                    renderer.drawStaticFrame()
+                }
+                choreographer.postFrameCallback(this)
+            }
+        }
 
         private val sensorManager by lazy {
             getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         }
         private var sensorRegistered = false
+        private var usingRotationVector = false
+        private var baselineInitialized = false
+        private var warmupSamples = 0
+        private var lastSensorDrawMs = 0L
+        private var baselineGx = 0f
+        private var baselineGy = 0f
         private var filteredGx = 0f
         private var filteredGy = 0f
         private var lastRenderedNormX = 0f
         private var lastRenderedNormY = 0f
+        private val rotationMatrix = FloatArray(9)
+        private val orientationAngles = FloatArray(3)
 
         private val gravityListener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
-                if (!gravityParallaxEnabled || !isVisible) return
+                if (!gravityParallaxEnabled || !isActiveOnDesktop()) return
 
-                val gx = event.values[0]
-                val gy = event.values[1]
-                filteredGx += 0.14f * (gx - filteredGx)
-                filteredGy += 0.14f * (gy - filteredGy)
+                val nowMs = SystemClock.uptimeMillis()
+                val minIntervalMs = (900f / currentDisplayRefreshRate()).toLong().coerceIn(5L, 16L)
+                if (nowMs - lastSensorDrawMs < minIntervalMs) return
 
-                // Map gravity (~ -6..+6 m/s^2 tilt) to normalized -1..+1 shift & subtle tilt
-                val normX = (filteredGx / 6.5f).coerceIn(-1f, 1f)
-                val normY = ((filteredGy - 4.5f) / 6.5f).coerceIn(-1f, 1f)
+                val rawX: Float
+                val rawY: Float
+                if (usingRotationVector) {
+                    SensorManager.getRotationMatrixFromVector(rotationMatrix, event.values)
+                    SensorManager.getOrientation(rotationMatrix, orientationAngles)
+                    rawX = -orientationAngles[2]
+                    rawY = -orientationAngles[1]
+                } else {
+                    rawX = event.values[0]
+                    rawY = event.values[1]
+                }
+
+                if (warmupSamples > 0) {
+                    warmupSamples--
+                    return
+                }
+
+                if (!baselineInitialized) {
+                    if (gravityAutoCenterEnabled) {
+                        baselineGx = rawX
+                        baselineGy = rawY
+                    } else if (usingRotationVector) {
+                        baselineGx = 0f
+                        baselineGy = 0f
+                    } else {
+                        baselineGx = 0f
+                        baselineGy = 4.5f
+                    }
+                    filteredGx = rawX
+                    filteredGy = rawY
+                    baselineInitialized = true
+                    lastSensorDrawMs = nowMs
+                    return
+                }
+
+                val sens = (gravitySensitivityPercent.coerceIn(50, 200) / 100f)
+                val alpha = (0.34f * sens).coerceIn(0.18f, 0.60f)
+                filteredGx += alpha * wrapAngleDelta(rawX - filteredGx, usingRotationVector)
+                filteredGy += alpha * wrapAngleDelta(rawY - filteredGy, usingRotationVector)
+
+                val deltaX = wrapAngleDelta(filteredGx - baselineGx, usingRotationVector)
+                val deltaY = wrapAngleDelta(filteredGy - baselineGy, usingRotationVector)
+                val rangeDiv = if (usingRotationVector) {
+                    (0.36f / sens).coerceIn(0.15f, 0.80f)
+                } else {
+                    (4.2f / sens).coerceIn(1.8f, 8.0f)
+                }
+                val normX = (deltaX / rangeDiv).coerceIn(-1f, 1f)
+                val normY = (deltaY / rangeDiv).coerceIn(-1f, 1f)
 
                 if (abs(normX - lastRenderedNormX) > 0.008f ||
                     abs(normY - lastRenderedNormY) > 0.008f
                 ) {
+                    lastSensorDrawMs = nowMs
                     lastRenderedNormX = normX
                     lastRenderedNormY = normY
+                    val intensityFactor = gravityParallaxIntensity.coerceIn(50, 250) / 100f
                     renderer.updateParallaxTilt(
                         normX = normX,
                         normY = normY,
-                        tiltDeg = -normX * 1.4f
+                        tiltDeg = -normX * 1.8f * intensityFactor
                     )
                 }
+            }
+
+            private fun wrapAngleDelta(delta: Float, isRadians: Boolean): Float {
+                if (!isRadians) return delta
+                var d = delta
+                val twoPi = (Math.PI * 2.0).toFloat()
+                val pi = Math.PI.toFloat()
+                while (d > pi) d -= twoPi
+                while (d < -pi) d += twoPi
+                return d
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
@@ -306,23 +506,98 @@ class InstantWallpaperService : WallpaperService() {
 
         fun refreshCachedSettings() {
             engineScope.launch {
-                val config = withContext(Dispatchers.IO) { repository.getOrCreateConfig() }
+                val triple = withContext(Dispatchers.IO) {
+                    Triple(
+                        repository.getOrCreateConfig(),
+                        ParallaxConfigStore.load(applicationContext),
+                        LiquidGlassConfigStore.load(applicationContext)
+                    )
+                }
+                val config = triple.first
+                val pCfg = triple.second
+                val gCfg = triple.third
                 doubleTapEnabled = !config.isPaused && config.changeOnDoubleTap
                 gravityParallaxEnabled = config.gravityParallaxEnabled
+                gravityParallaxIntensity = config.gravityParallaxIntensity
+                gravitySensitivityPercent = config.gravitySensitivityPercent
+                gravityAutoCenterEnabled = config.gravityAutoCenterEnabled
+
                 val scaleMode = WallpaperScaleMode.entries
                     .firstOrNull { it.name == config.scaleModeName } ?: WallpaperScaleMode.FILL
-                renderer.updateRenderOptions(scaleMode, config.dimPercent, config.gravityParallaxEnabled)
+                renderer.updateRenderOptions(
+                    newScaleMode = scaleMode,
+                    newDimPercent = config.dimPercent,
+                    newParallaxEnabled = config.gravityParallaxEnabled
+                )
+                renderer.particleOverlay.updateConfig(pCfg)
+                renderer.particleOverlay.updateLiquidGlassConfig(gCfg)
                 syncSensorRegistration()
+                syncParticleLoopAndSensors()
+                syncGlassLightSensor(gCfg.enabled && gCfg.showBox)
+                if (!renderer.particleOverlay.isActive() && !renderer.isTransitionRunning()) {
+                    renderer.drawStaticFrame()
+                }
             }
         }
 
+        fun triggerShakeParticles() {
+            if (renderer.particleOverlay.isActive()) {
+                renderer.particleOverlay.triggerShake(1.25f, 0.08f)
+                if (!renderer.isTransitionRunning()) {
+                    renderer.drawStaticFrame()
+                }
+            }
+        }
+
+        private fun syncParticleLoopAndSensors() {
+            val active = renderer.particleOverlay.isActive() && isActiveOnDesktop()
+            renderer.syncParticleSurfaceFrameRate(active)
+            if (active && !particleLoopRunning) {
+                particleLoopRunning = true
+                choreographer.postFrameCallback(particleFrameCallback)
+            } else if (!active && particleLoopRunning) {
+                particleLoopRunning = false
+                choreographer.removeFrameCallback(particleFrameCallback)
+            }
+        }
+
+        private fun syncGlassLightSensor(enabled: Boolean) {
+            val shouldReg = enabled && isActiveOnDesktop()
+            val sm = sensorManager ?: return
+            if (shouldReg && !glassLightSensorRegistered) {
+                val rot = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+                    ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                if (rot != null) {
+                    sm.registerListener(glassLightListener, rot, SensorManager.SENSOR_DELAY_UI)
+                    glassLightSensorRegistered = true
+                }
+            } else if (!shouldReg && glassLightSensorRegistered) {
+                sm.unregisterListener(glassLightListener)
+                glassLightSensorRegistered = false
+            }
+        }
+
+        fun onLockOrScreenStateChanged() {
+            if (!isActiveOnDesktop()) {
+                renderer.snapOngoingTransitionIfAny()
+            }
+            syncSensorRegistration()
+            syncParticleLoopAndSensors()
+            val gCfg = LiquidGlassConfigStore.state.value
+            syncGlassLightSensor(gCfg.enabled && gCfg.showBox)
+        }
+
         private fun syncSensorRegistration() {
-            val shouldRegister = gravityParallaxEnabled && isVisible
+            val shouldRegister = gravityParallaxEnabled && isActiveOnDesktop()
             val sm = sensorManager ?: return
             if (shouldRegister && !sensorRegistered) {
-                val sensor = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
+                val rotSensor = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
+                    ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+                val sensor = rotSensor
+                    ?: sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
                     ?: sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
                 if (sensor != null) {
+                    usingRotationVector = (sensor == rotSensor)
                     sm.registerListener(gravityListener, sensor, SensorManager.SENSOR_DELAY_GAME)
                     sensorRegistered = true
                 }
@@ -352,7 +627,6 @@ class InstantWallpaperService : WallpaperService() {
             if (currentPath == null) {
                 ensureInitialWallpaperLoaded()
             } else {
-                // Re-decode cleanly if orientation changed significantly
                 val path = currentPath
                 if (path != null) {
                     loadAndDisplay(path, animate = false, fxSpec = null)
@@ -360,11 +634,26 @@ class InstantWallpaperService : WallpaperService() {
             }
         }
 
+        fun resetParallaxBaseline() {
+            baselineInitialized = false
+            warmupSamples = 2
+            lastRenderedNormX = 0f
+            lastRenderedNormY = 0f
+            if (gravityParallaxEnabled) {
+                renderer.updateParallaxTilt(0f, 0f, 0f)
+            }
+        }
+
         override fun onVisibilityChanged(visible: Boolean) {
             super.onVisibilityChanged(visible)
+            if (!visible || !isScreenInteractive()) {
+                renderer.snapOngoingTransitionIfAny()
+            }
+            resetParallaxBaseline()
             syncSensorRegistration()
+            syncParticleLoopAndSensors()
             if (visible) {
-                renderer.drawStaticFrame()
+                refreshCachedSettings()
             }
         }
 
@@ -418,6 +707,12 @@ class InstantWallpaperService : WallpaperService() {
         }
 
         override fun onDestroy() {
+            particleLoopRunning = false
+            choreographer.removeFrameCallback(particleFrameCallback)
+            if (glassLightSensorRegistered) {
+                sensorManager?.unregisterListener(glassLightListener)
+                glassLightSensorRegistered = false
+            }
             if (sensorRegistered) {
                 sensorManager?.unregisterListener(gravityListener)
                 sensorRegistered = false
@@ -448,11 +743,20 @@ class InstantWallpaperService : WallpaperService() {
             }
         }
 
+        fun finishOngoingTransitionIfAny(): Boolean {
+            if (loadJob?.isActive == true) {
+                skipNextAnimation = true
+                return true
+            }
+            return false
+        }
+
         fun loadAndDisplay(filePath: String, animate: Boolean, fxSpec: ResolvedFxSpec?) {
             val (surfW, surfH) = renderer.getSurfaceSize()
             val reqW = if (surfW > 0) surfW else resources.displayMetrics.widthPixels
             val reqH = if (surfH > 0) surfH else resources.displayMetrics.heightPixels
 
+            skipNextAnimation = false
             loadJob?.cancel()
             loadJob = engineScope.launch {
                 val bitmap = withContext(Dispatchers.IO) {
@@ -460,11 +764,14 @@ class InstantWallpaperService : WallpaperService() {
                 }
                 if (bitmap != null) {
                     currentPath = filePath
-                    if (animate && fxSpec != null) {
-                        renderer.transitionTo(bitmap, fxSpec)
+                    val shouldAnimate = animate && isActiveOnDesktop() && fxSpec != null && !skipNextAnimation
+                    skipNextAnimation = false
+                    if (shouldAnimate) {
+                        renderer.transitionTo(bitmap, fxSpec!!)
                     } else {
                         renderer.setBitmapImmediate(bitmap)
                     }
+                    syncParticleLoopAndSensors()
                 }
             }
         }

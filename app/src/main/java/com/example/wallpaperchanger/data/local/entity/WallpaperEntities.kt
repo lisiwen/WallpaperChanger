@@ -118,12 +118,23 @@ data class WallpaperConfigEntity(
     val selectedFxIdsCsv: String = "",
     val selectedEaseIdsCsv: String = "",
     val transitionDurationMs: Int = 600,
+    val fxElementScalePercent: Int = 60,
     val scaleModeName: String = "FILL",
     val themeModeName: String = "SYSTEM",
     val forcePortrait: Boolean = true,
     val gravityParallaxEnabled: Boolean = false,
+    val gravityParallaxIntensity: Int = 130,
+    val gravity3dEnabled: Boolean = true,
+    val gravityRollEnabled: Boolean = true,
+    val gravitySpecularEnabled: Boolean = true,
+    val gravitySpecularIntensity: Int = 28,
+    val gravitySensitivityPercent: Int = 100,
+    val gravityAutoCenterEnabled: Boolean = true,
     val autoRescanHours: Int = 12,
     val dimPercent: Int = 0,
+    val wallpaperMaterialName: String = "NONE",
+    val wallpaperMaterialAlpha: Int = 35,
+    val todoDueWarningMinutes: Int = 30,
     val intervalMinutes: Int = 0,
     val changeOnUnlock: Boolean = false,
     val changeOnDoubleTap: Boolean = true,
@@ -149,4 +160,47 @@ data class ScheduledAlarmRuleEntity(
     companion object {
         const val ALL_DAYS_MASK = 0b1111111 // 127: Mon(bit0)..Sun(bit6)
     }
+}
+
+enum class TodoRepeatMode(val label: String) {
+    NONE("不重复"),
+    HOURLY_N("每 N 小时"),
+    DAILY("每天"),
+    WEEKLY("每周"),
+    MONTHLY("每月"),
+    YEARLY("每年"),
+    CUSTOM_DAYS("每 N 天")
+}
+
+enum class TodoNotifyType(val label: String) {
+    NOTIFICATION("系统通知"),
+    POPUP("弹窗提醒"),
+    BOTH("通知 + 弹窗")
+}
+
+@Entity(tableName = "todo_items")
+data class TodoItemEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val title: String,
+    val note: String = "",
+    val isCompleted: Boolean = false,
+    val repeatModeName: String = TodoRepeatMode.NONE.name,
+    val repeatIntervalValue: Int = 1,
+    val repeatWeekdaysMask: Int = 0b0000001,
+    val repeatMonth: Int = 1,
+    val repeatDayOfMonth: Int = 1,
+    val remindHour: Int = 9,
+    val remindMinute: Int = 0,
+    val reminderEnabled: Boolean = false,
+    val notifyTypeName: String = TodoNotifyType.NOTIFICATION.name,
+    val dueSoonMinutesOverride: Int = -1,
+    val nextTriggerAtMs: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis()
+) {
+    fun getRepeatMode(): TodoRepeatMode =
+        TodoRepeatMode.entries.firstOrNull { it.name == repeatModeName } ?: TodoRepeatMode.NONE
+
+    fun getNotifyType(): TodoNotifyType =
+        TodoNotifyType.entries.firstOrNull { it.name == notifyTypeName } ?: TodoNotifyType.NOTIFICATION
 }

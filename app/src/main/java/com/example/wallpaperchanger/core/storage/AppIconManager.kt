@@ -12,7 +12,7 @@ enum class AppLauncherIcon(
     @DrawableRes val previewRes: Int
 ) {
     DEFAULT(
-        "com.example.wallpaperchanger.MainActivity",
+        "com.example.wallpaperchanger.MainActivityDefault",
         "默认图标",
         R.drawable.ic_launcher_default_preview
     ),
@@ -54,7 +54,13 @@ object AppIconManager {
 
     fun switchIcon(context: Context, target: AppLauncherIcon) {
         val pm = context.packageManager
-        // Enable target first so Android never temporarily has 0 launcher entries
+        // Always keep MainActivity enabled so Android Studio / direct launches never break
+        pm.setComponentEnabledSetting(
+            ComponentName(context, "com.example.wallpaperchanger.MainActivity"),
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP
+        )
+        // Enable target alias first so Android never temporarily has 0 launcher entries
         pm.setComponentEnabledSetting(
             ComponentName(context, target.aliasClassName),
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,

@@ -11,6 +11,7 @@ import com.example.wallpaperchanger.data.local.entity.GroupWithFolders
 import com.example.wallpaperchanger.data.local.entity.PlayHistoryEntity
 import com.example.wallpaperchanger.data.local.entity.ScheduleRuleEntity
 import com.example.wallpaperchanger.data.local.entity.ScheduledAlarmRuleEntity
+import com.example.wallpaperchanger.data.local.entity.TodoItemEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperConfigEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperFolderEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperGroupEntity
@@ -67,7 +68,7 @@ interface WallpaperDao {
     @Query("SELECT * FROM wallpaper_folders WHERE groupId = :groupId ORDER BY displayName ASC")
     suspend fun getFoldersByGroup(groupId: Long): List<WallpaperFolderEntity>
 
-    @Query("SELECT * FROM wallpaper_folders")
+    @Query("SELECT * FROM wallpaper_folders ORDER BY displayName ASC, id ASC")
     suspend fun getAllFolders(): List<WallpaperFolderEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -81,6 +82,9 @@ interface WallpaperDao {
 
     @Query("UPDATE wallpaper_folders SET isEnabled = :enabled WHERE id = :folderId")
     suspend fun setFolderEnabled(folderId: Long, enabled: Boolean)
+
+    @Query("UPDATE wallpaper_folders SET isEnabled = CASE WHEN id IN (:enabledIds) THEN 1 ELSE 0 END")
+    suspend fun setOnlyFoldersEnabled(enabledIds: List<Long>)
 
     @Query("UPDATE wallpaper_folders SET imageCount = :count, lastScannedAt = :scannedAt, coverImagePath = :coverPath WHERE id = :folderId")
     suspend fun updateFolderScanInfo(folderId: Long, count: Int, scannedAt: Long, coverPath: String?)
@@ -152,6 +156,30 @@ interface WallpaperDao {
 
     @Query("DELETE FROM wallpaper_images WHERE folderId = :folderId")
     suspend fun deleteImagesByFolder(folderId: Long)
+
+    @Query("SELECT * FROM wallpaper_images WHERE filePath = :filePath LIMIT 1")
+    suspend fun getImageByPath(filePath: String): WallpaperImageEntity?
+
+    @Query("SELECT * FROM wallpaper_folders WHERE folderPath = :folderPath LIMIT 1")
+    suspend fun getFolderByPath(folderPath: String): WallpaperFolderEntity?
+
+    @Query("SELECT COUNT(*) FROM wallpaper_images WHERE folderId = :folderId AND fileName < :fileName")
+    suspend fun getImagePositionInFolder(folderId: Long, fileName: String): Int
+
+    @Query("SELECT COUNT(*) FROM wallpaper_images WHERE folderId = :folderId")
+    suspend fun getImageCountInFolder(folderId: Long): Int
+
+    @Query("SELECT filePath FROM wallpaper_images WHERE folderId = :folderId ORDER BY fileName ASC LIMIT 1")
+    suspend fun getFirstImagePathInFolder(folderId: Long): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertImage(image: WallpaperImageEntity): Long
+
+    @Query("DELETE FROM wallpaper_images WHERE filePath = :filePath")
+    suspend fun deleteImageByPath(filePath: String)
+
+    @Query("DELETE FROM wallpaper_images WHERE id = :imageId")
+    suspend fun deleteImageById(imageId: Long)
 
     @Transaction
     suspend fun replaceImagesForFolder(
@@ -235,4 +263,30 @@ interface WallpaperDao {
 
     @Delete
     suspend fun deleteScheduledAlarmRule(rule: ScheduledAlarmRuleEntity)
+
+    // --- Todo / Memo Items ---
+
+    @Query("SELECT * FROM todo_items ORDER BY isCompleted ASC, createdAt DESC")
+    fun observeAllTodos(): Flow<List<TodoItemEntity>>
+
+    @Query("SELECT * FROM todo_items WHERE isCompleted = 0 ORDER BY createdAt DESC")
+    suspend fun getPendingTodos(): List<TodoItemEntity>
+
+    @Query("SELECT * FROM todo_items ORDER BY isCompleted ASC, createdAt DESC")
+    suspend fun getAllTodosOnce(): List<TodoItemEntity>
+
+    @Query("SELECT * FROM todo_items WHERE isCompleted = 0 AND reminderEnabled = 1")
+    suspend fun getPendingReminderTodos(): List<TodoItemEntity>
+
+    @Query("SELECT * FROM todo_items WHERE id = :todoId LIMIT 1")
+    suspend fun getTodoById(todoId: Long): TodoItemEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTodo(item: TodoItemEntity): Long
+
+    @Update
+    suspend fun updateTodo(item: TodoItemEntity)
+
+    @Delete
+    suspend fun deleteTodo(item: TodoItemEntity)
 }

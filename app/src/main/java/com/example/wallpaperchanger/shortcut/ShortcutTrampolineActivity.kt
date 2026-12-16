@@ -28,7 +28,30 @@ class ShortcutTrampolineActivity : Activity() {
         when (intent?.action) {
             ShortcutHelper.ACTION_NEXT_WALLPAPER -> {
                 WallpaperControlBus.requestNextWallpaper(this)
-                Toast.makeText(this, "正在切换下一张壁纸", Toast.LENGTH_SHORT).show()
+            }
+
+            ShortcutHelper.ACTION_PREVIOUS_WALLPAPER -> {
+                WallpaperControlBus.requestPreviousWallpaper(this)
+            }
+
+            ShortcutHelper.ACTION_OPEN_MENU -> {
+                if (StoragePermissionHelper.canDrawOverlays(this)) {
+                    startService(
+                        Intent(this, ShortcutOverlayService::class.java).apply {
+                            putExtra(
+                                ShortcutOverlayService.EXTRA_MODE,
+                                ShortcutOverlayService.MODE_WALLPAPER_MENU
+                            )
+                        }
+                    )
+                } else {
+                    startActivity(
+                        Intent(this, ShortcutPickerDialogActivity::class.java).apply {
+                            action = ShortcutPickerDialogActivity.ACTION_WALLPAPER_MENU
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                    )
+                }
             }
 
             ShortcutHelper.ACTION_PICK_WALLPAPER -> {
@@ -109,6 +132,42 @@ class ShortcutTrampolineActivity : Activity() {
                         }
                     }
                 }
+            }
+
+            ShortcutHelper.ACTION_LOCATE_IN_APP -> {
+                val appContext = applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    val path = WallpaperRepository.getInstance(appContext)
+                        .getOrCreateConfig()
+                        .currentWallpaperPath
+                    withContext(Dispatchers.Main) {
+                        appContext.startActivity(
+                            Intent(appContext, com.example.wallpaperchanger.MainActivity::class.java).apply {
+                                if (!path.isNullOrBlank()) {
+                                    putExtra(com.example.wallpaperchanger.MainActivity.EXTRA_LOCATE_WALLPAPER_PATH, path)
+                                }
+                                addFlags(
+                                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            ShortcutHelper.ACTION_OPEN_SETTINGS -> {
+                startActivity(
+                    Intent(this, com.example.wallpaperchanger.MainActivity::class.java).apply {
+                        putExtra(com.example.wallpaperchanger.MainActivity.EXTRA_INITIAL_TAB, 2)
+                        addFlags(
+                            Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        )
+                    }
+                )
             }
 
             ShortcutHelper.ACTION_TOGGLE_PAUSE -> {

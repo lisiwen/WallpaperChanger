@@ -12,7 +12,7 @@ enum class WidgetAppearanceMode(val label: String) {
 data class SingleWidgetConfig(
     val actionType: ShortcutActionType = ShortcutActionType.NEXT_WALLPAPER,
     val targetFolderId: Long = -1L,
-    val appearanceMode: WidgetAppearanceMode = WidgetAppearanceMode.INVISIBLE,
+    val appearanceMode: WidgetAppearanceMode = WidgetAppearanceMode.DEFAULT_ICON,
     val label: String = "",
     val iconFilePath: String? = null,
     val iconSizeDp: Int = 56,

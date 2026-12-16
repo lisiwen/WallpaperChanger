@@ -54,6 +54,27 @@ class WallpaperRenderer(
     private var transitionProgress: Float = 1f
     private var activeAnimator: ValueAnimator? = null
 
+    val particleOverlay = WallpaperParticleOverlay()
+
+    fun isTransitionRunning(): Boolean = synchronized(lock) { activeAnimator != null }
+
+    fun syncParticleSurfaceFrameRate(active: Boolean) {
+        if (active && isVisibleProvider()) {
+            applySurfaceFrameRate(displayRefreshRateProvider())
+        } else if (!isTransitionRunning()) {
+            applySurfaceFrameRate(0f)
+        }
+    }
+
+    fun snapOngoingTransitionIfAny() {
+        mainHandler.post {
+            if (activeAnimator != null) {
+                cancelAnimatorInternal()
+                finalizeTransition()
+            }
+        }
+    }
+
     fun updateRenderOptions(
         newScaleMode: WallpaperScaleMode,
         newDimPercent: Int,
@@ -82,15 +103,15 @@ class WallpaperRenderer(
     fun updateParallaxTilt(normX: Float, normY: Float, tiltDeg: Float) {
         val shouldDraw: Boolean
         synchronized(lock) {
-            shouldDraw = parallaxEnabled &&
-                previousBitmap == null &&
-                surfaceWidth > 0 &&
-                surfaceHeight > 0
-            if (shouldDraw) {
+            if (parallaxEnabled) {
                 parallaxNormX = normX.coerceIn(-1f, 1f)
                 parallaxNormY = normY.coerceIn(-1f, 1f)
                 parallaxTiltDeg = tiltDeg.coerceIn(-2.5f, 2.5f)
             }
+            shouldDraw = parallaxEnabled &&
+                previousBitmap == null &&
+                surfaceWidth > 0 &&
+                surfaceHeight > 0
         }
         if (shouldDraw) {
             drawStaticFrame()
@@ -128,7 +149,7 @@ class WallpaperRenderer(
                     prev.recycle()
                 }
             }
-            applySurfaceFrameRate(0f)
+            syncParticleSurfaceFrameRate(particleOverlay.isActive())
             drawStaticFrame()
         }
     }
@@ -171,7 +192,7 @@ class WallpaperRenderer(
                     activeFxCells = emptyList()
                     transitionProgress = 1f
                 }
-                applySurfaceFrameRate(0f)
+                syncParticleSurfaceFrameRate(particleOverlay.isActive())
                 drawStaticFrame()
                 return@post
             }
@@ -233,6 +254,7 @@ class WallpaperRenderer(
     }
 
     private fun finalizeTransition() {
+        activeAnimator = null
         synchronized(lock) {
             transitionProgress = 1f
             activeFxCells = emptyList()
@@ -243,7 +265,11 @@ class WallpaperRenderer(
             }
             previousBitmap = null
         }
-        applySurfaceFrameRate(0f)
+        if (particleOverlay.isActive() && isVisibleProvider()) {
+            applySurfaceFrameRate(displayRefreshRateProvider())
+        } else {
+            applySurfaceFrameRate(0f)
+        }
         drawStaticFrame()
     }
 
@@ -315,6 +341,9 @@ class WallpaperRenderer(
                 return
             }
 
+            var drawnCurMatrix: android.graphics.Matrix? = null
+            var drawnPrevMatrix: android.graphics.Matrix? = null
+            var drawnTransitionProgress = 1f
             if (prev != null && !prev.isRecycled && progress < 1f && spec != null && cells.isNotEmpty()) {
                 val baseExtraScale = if (pEnabled) PARALLAX_OVERSCAN_SCALE else 1f
                 val prevMatrix = BitmapDecoder.computeMatrix(
@@ -333,6 +362,16 @@ class WallpaperRenderer(
                     currentScaleMode,
                     baseExtraScale
                 )
+                if (pEnabled) {
+                    val maxShiftX = width * 0.032f
+                    val maxShiftY = height * 0.024f
+                    val tx = pNormX * maxShiftX
+                    val ty = pNormY * maxShiftY
+                    prevMatrix.postRotate(pTiltDeg, width * 0.5f, height * 0.5f)
+                    prevMatrix.postTranslate(tx, ty)
+                    curMatrix.postRotate(pTiltDeg, width * 0.5f, height * 0.5f)
+                    curMatrix.postTranslate(tx, ty)
+                }
                 WallpaperFxEngine.drawFxFrame(
                     canvas = canvas,
                     prev = prev,
@@ -345,8 +384,12 @@ class WallpaperRenderer(
                     basePaint = basePaint,
                     overlayPaint = overlayPaint,
                     clipPath = clipPath,
-                    tempRect = tempRect
+                    tempRect = tempRect,
+                    preset = spec.preset
                 )
+                drawnCurMatrix = curMatrix
+                drawnPrevMatrix = prevMatrix
+                drawnTransitionProgress = progress.coerceIn(0f, 1f)
             } else {
                 val baseExtraScale = if (pEnabled) PARALLAX_OVERSCAN_SCALE else 1f
                 val curMatrix = BitmapDecoder.computeMatrix(
@@ -365,12 +408,24 @@ class WallpaperRenderer(
                 }
                 basePaint.alpha = 255
                 canvas.drawBitmap(cur, curMatrix, basePaint)
+                drawnCurMatrix = curMatrix
             }
 
             if (currentDimPercent > 0) {
                 val alpha = (currentDimPercent * 255f / 100f).toInt().coerceIn(0, 220)
                 canvas.drawColor(Color.argb(alpha, 0, 0, 0))
             }
+
+            particleOverlay.draw(
+                canvas = canvas,
+                width = width,
+                height = height,
+                bgBitmap = cur,
+                bgMatrix = drawnCurMatrix,
+                prevBgBitmap = prev,
+                prevBgMatrix = drawnPrevMatrix,
+                transitionProgress = drawnTransitionProgress
+            )
         } catch (_: Throwable) {
         } finally {
             if (canvas != null) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -35,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -63,6 +66,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -78,6 +82,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -108,6 +113,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
+enum class CreatorTargetMode(val label: String) {
+    SHORTCUT("桌面快捷方式"),
+    SINGLE_WIDGET("单格小部件 1×1")
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShortcutCreatorScreen(
@@ -123,7 +133,8 @@ fun ShortcutCreatorScreen(
     var showFolderDropdown by remember { mutableStateOf(false) }
 
     var selectedIconPath by remember { mutableStateOf<String?>(null) }
-    var isWidgetMode by remember { mutableStateOf(false) }
+    var targetMode by remember { mutableStateOf(CreatorTargetMode.SHORTCUT) }
+    val isWidgetMode = targetMode == CreatorTargetMode.SINGLE_WIDGET
     var invisibleWidget by remember { mutableStateOf(false) }
     var widgetIconSizeDp by remember { mutableIntStateOf(56) }
     var widgetCornerRadiusDp by remember { mutableIntStateOf(14) }
@@ -209,64 +220,74 @@ fun ShortcutCreatorScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (!StoragePermissionHelper.canDrawOverlays(context)) {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                // Pin target type selector
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "建议开启「悬浮窗权限」以使用无闪烁桌面直出弹窗",
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.weight(1f)
+                    CreatorTargetMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = targetMode == mode,
+                            onClick = { targetMode = mode },
+                            label = { Text(mode.label, style = MaterialTheme.typography.labelMedium) }
                         )
-                        TextButton(onClick = {
-                            context.startActivity(
-                                StoragePermissionHelper.createAppDetailsSettingsIntent(context)
-                            )
-                        }) {
-                            Text("应用权限", style = MaterialTheme.typography.labelSmall)
-                        }
-                        TextButton(onClick = {
-                            context.startActivity(
-                                StoragePermissionHelper.createOverlayPermissionIntent(context)
-                            )
-                        }) {
-                            Text("去开启", style = MaterialTheme.typography.labelMedium)
-                        }
                     }
                 }
             }
 
-            // Pin target type selector: Shortcut vs 1x1 Widget
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                FilterChip(
-                    selected = !isWidgetMode,
-                    onClick = { isWidgetMode = false },
-                    label = { Text("桌面快捷方式", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = isWidgetMode,
-                    onClick = { isWidgetMode = true },
-                    label = { Text("单格小部件 (1×1)", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
+                if (!StoragePermissionHelper.canDrawOverlays(context)) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "建议开启「悬浮窗权限」以使用无闪烁桌面直出弹窗",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    StoragePermissionHelper.createAppDetailsSettingsIntent(context)
+                                )
+                            }) {
+                                Text("应用权限", style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = {
+                                context.startActivity(
+                                    StoragePermissionHelper.createOverlayPermissionIntent(context)
+                                )
+                            }) {
+                                Text("去开启", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
 
+                if (targetMode == CreatorTargetMode.SHORTCUT || targetMode == CreatorTargetMode.SINGLE_WIDGET) {
             ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(vertical = 8.dp)) {
                     Text(
@@ -279,62 +300,94 @@ fun ShortcutCreatorScreen(
 
                     val options = listOf(
                         ShortcutActionType.NEXT_WALLPAPER to "静默切换下一张壁纸",
+                        ShortcutActionType.PREVIOUS_WALLPAPER to "返回上一张看过的壁纸",
                         ShortcutActionType.PICK_WALLPAPER to "弹出缩略图浮窗任选壁纸",
                         ShortcutActionType.NEXT_FOLDER to "切换到下一个相册文件夹",
                         ShortcutActionType.SWITCH_FOLDER to "直达指定相册并换图",
                         ShortcutActionType.FOLDER_PICKER to "弹出相册选择浮窗",
                         ShortcutActionType.VIEW_ORIGINAL to "用默认应用打开当前壁纸",
+                        ShortcutActionType.LOCATE_IN_APP to "跳转到应用内图库并定位当前壁纸",
                         ShortcutActionType.TOGGLE_PAUSE to "暂停或恢复自动轮播",
-                        ShortcutActionType.OPEN_APP to "用自定义本地图片作为启动应用图标"
+                        ShortcutActionType.OPEN_MENU to "弹出壁纸控制菜单（切图/选图/管理/打开应用）",
+                        ShortcutActionType.OPEN_SETTINGS to "直达应用内壁纸与自动化设置",
+                        ShortcutActionType.OPEN_APP to "打开瞬幕主应用（支持自定义图标）"
                     )
 
-                    options.forEachIndexed { idx, (type, desc) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    selectedType = type
-                                    customLabel = type.defaultTitle
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        options.chunked(3).forEach { rowItems ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                rowItems.forEach { (type, _) ->
+                                    val selected = selectedType == type
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                                        },
+                                        border = if (selected) {
+                                            androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                selectedType = type
+                                                customLabel = type.defaultTitle
+                                            }
+                                    ) {
+                                        Text(
+                                            text = type.defaultTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.onPrimaryContainer
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                                        )
+                                    }
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = selectedType == type,
-                                onClick = {
-                                    selectedType = type
-                                    customLabel = type.defaultTitle
-                                },
-                                modifier = Modifier.size(32.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = type.defaultTitle,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = desc,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                repeat(3 - rowItems.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
                             }
                         }
 
-                        if (type == ShortcutActionType.SWITCH_FOLDER &&
-                            selectedType == ShortcutActionType.SWITCH_FOLDER &&
-                            folders.isNotEmpty()
-                        ) {
+                        val activeDesc = options.firstOrNull { it.first == selectedType }?.second.orEmpty()
+                        if (activeDesc.isNotEmpty()) {
+                            Text(
+                                text = activeDesc,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
+
+                        if (selectedType == ShortcutActionType.SWITCH_FOLDER && folders.isNotEmpty()) {
                             val selectedName = folders
                                 .firstOrNull { it.id == selectedFolderId }
                                 ?.displayName ?: "选择相册"
-                            Box(modifier = Modifier.padding(start = 50.dp, bottom = 6.dp)) {
+                            Box(modifier = Modifier.padding(top = 2.dp)) {
                                 OutlinedButton(
                                     onClick = { showFolderDropdown = true },
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                                 ) {
-                                    Text(selectedName, style = MaterialTheme.typography.labelMedium)
+                                    Text("目标相册：$selectedName", style = MaterialTheme.typography.labelMedium)
                                     Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                                 }
                                 DropdownMenu(
@@ -354,34 +407,11 @@ fun ShortcutCreatorScreen(
                                 }
                             }
                         }
-
-                        if (idx < options.lastIndex) {
-                            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
-                        }
                     }
                 }
             }
 
             // Left-Right Name & Icon Picker Card (vertically aligned)
-            // Pin target type selector: Shortcut vs 1x1 Widget
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                FilterChip(
-                    selected = !isWidgetMode,
-                    onClick = { isWidgetMode = false },
-                    label = { Text("桌面快捷方式", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = isWidgetMode,
-                    onClick = { isWidgetMode = true },
-                    label = { Text("单格小部件 (1×1)", style = MaterialTheme.typography.labelMedium) },
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
             ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier
@@ -403,8 +433,19 @@ fun ShortcutCreatorScreen(
                         OutlinedTextField(
                             value = customLabel,
                             onValueChange = { customLabel = it },
-                            placeholder = { Text("快捷方式名称") },
+                            placeholder = { Text("留空则不显示桌面名称") },
                             singleLine = true,
+                            trailingIcon = {
+                                if (customLabel.isNotEmpty()) {
+                                    IconButton(onClick = { customLabel = "" }) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = "清空名称",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            },
                             textStyle = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.weight(1f)
                         )
@@ -418,16 +459,27 @@ fun ShortcutCreatorScreen(
                             modifier = Modifier
                                 .size(56.dp)
                                 .clip(previewShape)
+                                .alpha(if (invisibleWidget) 0.35f else 1f)
                                 .background(MaterialTheme.colorScheme.surfaceVariant)
                                 .border(
                                     width = 1.5.dp,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f),
+                                    color = if (invisibleWidget) {
+                                        MaterialTheme.colorScheme.outline
+                                    } else {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                                    },
                                     shape = previewShape
                                 )
                                 .clickable { showIconPresetDialog = true },
                             contentAlignment = Alignment.Center
                         ) {
-                            if (previewBitmap != null) {
+                            if (invisibleWidget) {
+                                Text(
+                                    text = "隐形",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (previewBitmap != null) {
                                 Image(
                                     bitmap = previewBitmap.asImageBitmap(),
                                     contentDescription = "图标预览",
@@ -582,8 +634,10 @@ fun ShortcutCreatorScreen(
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(if (isWidgetMode) "添加 1×1 小部件到桌面" else "创建快捷方式并固定到桌面")
             }
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
+        }
         }
     }
 
@@ -892,3 +946,129 @@ private fun LocalImageFilePickerDialog(
         }
     }
 }
+
+@Composable
+private fun ColorSwatchRow(
+    label: String,
+    selectedColorHex: Int,
+    onSelectColor: (Int) -> Unit
+) {
+    var showCustomDialog by remember { mutableStateOf(false) }
+    val presets = remember {
+        listOf(
+            0xFFFFFFFF.toInt(),
+            0xFFE2E8F0.toInt(),
+            0xFFFDE047.toInt(),
+            0xFF38BDF8.toInt(),
+            0xFF4ADE80.toInt(),
+            0xFFF472B6.toInt(),
+            0xFFFB923C.toInt(),
+            0xFF1E293B.toInt()
+        )
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(label, style = MaterialTheme.typography.labelSmall)
+            Text(
+                text = String.format("#%06X", selectedColorHex and 0xFFFFFF),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            presets.forEach { hex ->
+                val isSelected = selectedColorHex == hex
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(hex))
+                        .border(
+                            width = if (isSelected) 2.5.dp else 1.dp,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            shape = CircleShape
+                        )
+                        .clickable { onSelectColor(hex) }
+                )
+            }
+            OutlinedButton(
+                onClick = { showCustomDialog = true },
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.heightIn(min = 34.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(12.dp)
+                        .clip(CircleShape)
+                        .background(Color(selectedColorHex))
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("自定义色盘", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+            }
+        }
+    }
+
+    if (showCustomDialog) {
+        val initHsv = remember(selectedColorHex) {
+            FloatArray(3).also { android.graphics.Color.colorToHSV(selectedColorHex, it) }
+        }
+        var hue by remember { mutableStateOf(initHsv[0]) }
+        var sat by remember { mutableStateOf(initHsv[1]) }
+        var valBri by remember { mutableStateOf(initHsv[2]) }
+        val previewInt = android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, valBri))
+
+        AlertDialog(
+            onDismissRequest = { showCustomDialog = false },
+            title = { Text("自定义$label") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(Color(previewInt))
+                                .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                        )
+                        Text(
+                            text = String.format("#%06X", previewInt and 0xFFFFFF),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text("色相 (${hue.toInt()}°)", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = hue, onValueChange = { hue = it }, valueRange = 0f..360f)
+                    Text("饱和度 (${(sat * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = sat, onValueChange = { sat = it }, valueRange = 0f..1f)
+                    Text("亮度 (${(valBri * 100).toInt()}%)", style = MaterialTheme.typography.labelSmall)
+                    Slider(value = valBri, onValueChange = { valBri = it }, valueRange = 0.08f..1f)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onSelectColor(previewInt)
+                    showCustomDialog = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomDialog = false }) { Text("取消") }
+            }
+        )
+    }
+}
+

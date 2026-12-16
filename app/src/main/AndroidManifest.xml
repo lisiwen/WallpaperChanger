@@ -12,12 +12,19 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <queries>
         <package android:name="bin.mt.plus" />
         <package android:name="com.android.fileexplorer" />
         <package android:name="com.mi.android.globalFileexplorer" />
         <package android:name="com.miui.securitycenter" />
+        <package android:name="com.miui.weather2" />
+        <package android:name="com.miui.weather" />
+        <package android:name="com.android.deskclock" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="image/*" />
@@ -37,6 +44,7 @@
     <application
         android:allowBackup="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -54,9 +62,22 @@
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity-alias
+            android:name=".MainActivityDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <activity-alias
             android:name=".MainActivityAurora"
@@ -120,7 +141,7 @@
             android:exported="true"
             android:noHistory="true"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.NoDisplay" />
+            android:theme="@style/Theme.WallpaperChanger.SilentDialog" />
 
         <activity
             android:name=".shortcut.ShortcutPickerDialogActivity"
@@ -129,6 +150,7 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.WallpaperChanger.Translucent" />
+
 
         <activity
             android:name=".widget.WallpaperWidgetConfigActivity"
@@ -143,6 +165,7 @@
             android:name=".ui.screens.viewer.OriginalImageViewerActivity"
             android:exported="false"
             android:theme="@style/Theme.WallpaperChanger" />
+
 
         <provider
             android:name="androidx.core.content.FileProvider"
@@ -185,21 +208,11 @@
             android:name=".scheduler.ScheduledRuleReceiver"
             android:exported="false" />
 
+
         <receiver
             android:name=".widget.WidgetPinReceiver"
             android:exported="true" />
 
-        <receiver
-            android:name=".widget.WallpaperAppWidgetProvider"
-            android:exported="true"
-            android:label="瞬幕快捷控制 (4×1)">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/wallpaper_appwidget_info" />
-        </receiver>
 
         <receiver
             android:name=".widget.WallpaperSingleWidgetProvider"
@@ -212,6 +225,8 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/wallpaper_single_widget_info" />
         </receiver>
+
+
 
     </application>
 

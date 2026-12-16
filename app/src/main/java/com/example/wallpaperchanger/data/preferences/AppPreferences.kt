@@ -151,6 +151,20 @@ class AppPreferences private constructor(context: Context) {
         _settingsFlow.value = readSnapshot()
     }
 
+    fun isConfirmDeleteImage(): Boolean = prefs.getBoolean(KEY_CONFIRM_DELETE_IMAGE, true)
+
+    fun setConfirmDeleteImage(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_CONFIRM_DELETE_IMAGE, enabled).apply()
+        _settingsFlow.value = readSnapshot()
+    }
+
+    fun isViewerInfoAtBottom(): Boolean = prefs.getBoolean(KEY_VIEWER_INFO_AT_BOTTOM, false)
+
+    fun setViewerInfoAtBottom(atBottom: Boolean) {
+        prefs.edit().putBoolean(KEY_VIEWER_INFO_AT_BOTTOM, atBottom).apply()
+        _settingsFlow.value = readSnapshot()
+    }
+
     fun reload() {
         _settingsFlow.value = readSnapshot()
     }
@@ -168,6 +182,8 @@ class AppPreferences private constructor(context: Context) {
         private const val KEY_CHANGE_ON_DOUBLE_TAP = "change_on_double_tap"
         private const val KEY_SEQUENTIAL_INDEX = "sequential_index"
         private const val KEY_LAST_CHANGED_TS = "last_changed_ts"
+        private const val KEY_CONFIRM_DELETE_IMAGE = "confirm_delete_image"
+        private const val KEY_VIEWER_INFO_AT_BOTTOM = "viewer_info_at_bottom"
 
         @Volatile
         private var INSTANCE: AppPreferences? = null

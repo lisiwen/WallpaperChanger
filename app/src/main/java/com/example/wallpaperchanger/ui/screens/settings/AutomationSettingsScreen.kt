@@ -98,6 +98,7 @@ import com.example.wallpaperchanger.shortcut.ShortcutHelper
 import com.example.wallpaperchanger.ui.components.OpenWithAppDialog
 import com.example.wallpaperchanger.ui.components.SquareImageCropDialog
 import com.example.wallpaperchanger.ui.viewmodel.WallpaperViewModel
+import com.example.wallpaperchanger.widget.ClockPlateMaterial
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -106,7 +107,8 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AutomationSettingsScreen(
-    viewModel: WallpaperViewModel
+    viewModel: WallpaperViewModel,
+    onOpenParallaxSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val config by viewModel.configState.collectAsState()
@@ -116,26 +118,33 @@ fun AutomationSettingsScreen(
     var showAddAlarmDialog by remember { mutableStateOf(false) }
     var showPickDefaultAppDialog by remember { mutableStateOf(false) }
     var showFxMatrixDialog by remember { mutableStateOf(false) }
-    var preferredPkg by remember { mutableStateOf(ExternalAppOpener.getPreferredPackage(context)) }
-    var currentLauncherIcon by remember { mutableStateOf(AppIconManager.getCurrentIcon(context)) }
-    val scope = rememberCoroutineScope()
-    val customAppIconPrefs = remember {
-        context.getSharedPreferences("custom_app_icon_prefs", android.content.Context.MODE_PRIVATE)
-    }
-    var customAppIconPath by remember {
-        mutableStateOf(customAppIconPrefs.getString("custom_app_icon_path", null))
-    }
-    var showCustomIconFilePicker by remember { mutableStateOf(false) }
-    var customIconCropSource by remember { mutableStateOf<String?>(null) }
-    var showShortcutPermDialog by remember { mutableStateOf(false) }
+    var expandAppearanceCard by remember { mutableStateOf(false) }
+    var expandDisplayCard by remember { mutableStateOf(true) }
+    var preferredPkg by remember { mutableStateOf<String?>(null) }
+    var currentLauncherIcon by remember { mutableStateOf(AppLauncherIcon.DEFAULT) }
+    var preferredAppLabel by remember { mutableStateOf("未指定（点击选择）") }
 
-    val preferredAppLabel = remember(preferredPkg) {
-        val pkg = preferredPkg ?: return@remember "未指定（点击选择）"
-        try {
-            val info = context.packageManager.getApplicationInfo(pkg, 0)
-            "${context.packageManager.getApplicationLabel(info)}"
-        } catch (_: PackageManager.NameNotFoundException) {
-            pkg
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        val (pkg, icon) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            ExternalAppOpener.getPreferredPackage(context) to AppIconManager.getCurrentIcon(context)
+        }
+        preferredPkg = pkg
+        currentLauncherIcon = icon
+    }
+
+    androidx.compose.runtime.LaunchedEffect(preferredPkg) {
+        val pkg = preferredPkg
+        preferredAppLabel = if (pkg == null) {
+            "未指定（点击选择）"
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    val info = context.packageManager.getApplicationInfo(pkg, 0)
+                    "${context.packageManager.getApplicationLabel(info)}"
+                } catch (_: PackageManager.NameNotFoundException) {
+                    pkg
+                }
+            }
         }
     }
 
@@ -270,12 +279,34 @@ fun AutomationSettingsScreen(
             // 2. Theme Mode & Default External Viewer App
             ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "外观与默认看图应用",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandAppearanceCard = !expandAppearanceCard },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "外观、默认应用与图标",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "${currentThemeMode.label} · ${currentLauncherIcon.label}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = if (expandAppearanceCard) "收起" else "展开",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+
+                    if (expandAppearanceCard) {
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -333,9 +364,14 @@ fun AutomationSettingsScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = "自定义应用图标",
+                            text = "应用图标（直接替换原应用图标）",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = "选择内置样式后将直接替换原应用图标，不会额外创建快捷方式",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Row(
                             modifier = Modifier
@@ -377,104 +413,8 @@ fun AutomationSettingsScreen(
                                     )
                                 }
                             }
-
-                            // 6th slot: Custom cropped photo icon
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        if (StoragePermissionHelper.hasAllFilesAccess()) {
-                                            showCustomIconFilePicker = true
-                                        } else {
-                                            viewModel.postMessage("请先授予所有文件访问权限")
-                                        }
-                                    }
-                                    .padding(4.dp)
-                            ) {
-                                val hasCustom = !customAppIconPath.isNullOrBlank() && File(customAppIconPath!!).exists()
-                                Box(
-                                    modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceVariant)
-                                        .border(
-                                            width = if (hasCustom) 2.dp else 1.dp,
-                                            color = if (hasCustom) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                                            shape = RoundedCornerShape(12.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (hasCustom) {
-                                        AsyncImage(
-                                            model = ImageRequest.Builder(context)
-                                                .data(File(customAppIconPath!!))
-                                                .size(140)
-                                                .build(),
-                                            contentDescription = "自定义图标",
-                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    } else {
-                                        Icon(
-                                            Icons.Default.AddPhotoAlternate,
-                                            contentDescription = "自定义图标",
-                                            tint = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "自定义",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
                         }
-
-                        if (!customAppIconPath.isNullOrBlank() && File(customAppIconPath!!).exists()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        if (!StoragePermissionHelper.hasPinShortcutPermission(context)) {
-                                            showShortcutPermDialog = true
-                                        } else {
-                                            scope.launch {
-                                                val ok = ShortcutHelper.pinShortcut(
-                                                    context = context,
-                                                    actionType = ShortcutActionType.OPEN_APP,
-                                                    customLabel = "瞬幕",
-                                                    iconFilePath = customAppIconPath
-                                                )
-                                                viewModel.postMessage(
-                                                    if (ok) "已请求添加自定义图标「瞬幕」到桌面" else "当前桌面不支持固定快捷方式"
-                                                )
-                                            }
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Text("生成自定义桌面图标", style = MaterialTheme.typography.labelSmall)
-                                }
-                                TextButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                StoragePermissionHelper.createMiuiPermissionEditorIntent(context)
-                                            )
-                                        }
-                                    },
-                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
-                                ) {
-                                    Text("快捷方式权限", style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
+                    }
                     }
                 }
             }
@@ -497,14 +437,16 @@ fun AutomationSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            val totalFx = WallpaperFxEngine.PRESETS.size
+                            val totalEase = WallpaperFxEngine.EASES.size
                             Text(
-                                text = "动效组合库 (40×5 = 200种)",
+                                text = "动效组合库 (${totalFx}×${totalEase} = ${totalFx * totalEase}种)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "当前池：${if (selectedFxIds.isEmpty()) "全部40种" else "${fxCount}种"}动效 × ${if (selectedEaseIds.isEmpty()) "全部5种" else "${easeCount}种"}缓动 = ${fxCount * easeCount}种随机",
+                                text = "当前池：${if (selectedFxIds.isEmpty()) "全部${totalFx}种" else "${fxCount}种"}动效 × ${if (selectedEaseIds.isEmpty()) "全部${totalEase}种" else "${easeCount}种"}缓动 = ${fxCount * easeCount}种随机",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -519,6 +461,7 @@ fun AutomationSettingsScreen(
                     }
 
                     Column {
+                        var durDraft by remember(config.transitionDurationMs) { mutableStateOf(config.transitionDurationMs.toFloat()) }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -529,19 +472,47 @@ fun AutomationSettingsScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "${String.format("%.1f", config.transitionDurationMs / 1000f)} 秒",
+                                text = "${String.format("%.1f", durDraft / 1000f)} 秒",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         Slider(
-                            value = config.transitionDurationMs.toFloat(),
-                            onValueChange = { value ->
-                                val rounded = (((value + 50f) / 100f).toInt() * 100).coerceIn(100, 10_000)
+                            value = durDraft,
+                            onValueChange = { durDraft = it },
+                            onValueChangeFinished = {
+                                val rounded = (((durDraft + 50f) / 100f).toInt() * 100).coerceIn(100, 10_000)
                                 viewModel.updateFxSelection(selectedFxIds, selectedEaseIds, rounded)
                             },
                             valueRange = 100f..10_000f
+                        )
+
+                        var scaleDraft by remember(config.fxElementScalePercent) { mutableStateOf(config.fxElementScalePercent.toFloat()) }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "动效元素大小",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "${scaleDraft.toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Slider(
+                            value = scaleDraft,
+                            onValueChange = { scaleDraft = it },
+                            onValueChangeFinished = {
+                                val rounded = (((scaleDraft + 2.5f) / 5f).toInt() * 5).coerceIn(25, 150)
+                                viewModel.updateFxElementScale(rounded)
+                            },
+                            valueRange = 25f..150f
                         )
                     }
 
@@ -625,21 +596,39 @@ fun AutomationSettingsScreen(
             ElevatedCard(shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { expandDisplayCard = !expandDisplayCard },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "画面适配、重力视差与扫描",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "$displaySizeText · ${if (config.gravityParallaxEnabled) "视差${config.gravityParallaxIntensity}%" else "视差关"}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Text(
-                            text = "画面适配、变暗与扫描",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
+                            text = if (expandDisplayCard) "收起" else "展开",
+                            style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.primary
                         )
-                        Text(
-                            text = displaySizeText,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    }
+
+                    if (expandDisplayCard) {
+
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onOpenParallaxSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("重力粒子实验室（实时预览）", fontWeight = FontWeight.SemiBold)
                     }
 
                     Row(
@@ -712,9 +701,185 @@ fun AutomationSettingsScreen(
                         )
                     }
 
+                    if (config.gravityParallaxEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            var intensityDraft by remember(config.gravityParallaxIntensity) { mutableStateOf(config.gravityParallaxIntensity.toFloat()) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "位移幅度",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${intensityDraft.toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = intensityDraft,
+                                onValueChange = { intensityDraft = it },
+                                onValueChangeFinished = {
+                                    val rounded = (((intensityDraft + 5f) / 10f).toInt() * 10).coerceIn(50, 250)
+                                    viewModel.updateGravityParallaxIntensity(rounded)
+                                },
+                                valueRange = 50f..250f
+                            )
+
+                            var sensDraft by remember(config.gravitySensitivityPercent) { mutableStateOf(config.gravitySensitivityPercent.toFloat()) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "倾斜响应灵敏度",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "${sensDraft.toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = sensDraft,
+                                onValueChange = { sensDraft = it },
+                                onValueChangeFinished = {
+                                    val rounded = (((sensDraft + 5f) / 10f).toInt() * 10).coerceIn(50, 200)
+                                    viewModel.updateGravityOptions(sensitivityPercent = rounded)
+                                },
+                                valueRange = 50f..200f
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("3D 景深透视倾斜", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = config.gravity3dEnabled,
+                                    onCheckedChange = { viewModel.updateGravityOptions(is3dEnabled = it) }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("平面微倾旋转反馈", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = config.gravityRollEnabled,
+                                    onCheckedChange = { viewModel.updateGravityOptions(rollEnabled = it) }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("倾斜反光高光扫过", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = config.gravitySpecularEnabled,
+                                    onCheckedChange = { viewModel.updateGravityOptions(specularEnabled = it) }
+                                )
+                            }
+                            if (config.gravitySpecularEnabled) {
+                                var specDraft by remember(config.gravitySpecularIntensity) { mutableStateOf(config.gravitySpecularIntensity.toFloat()) }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text("高光亮度", style = MaterialTheme.typography.labelSmall)
+                                    Text(
+                                        text = "${specDraft.toInt()}%",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                                Slider(
+                                    value = specDraft,
+                                    onValueChange = { specDraft = it },
+                                    onValueChangeFinished = {
+                                        viewModel.updateGravityOptions(specularIntensity = specDraft.toInt().coerceIn(5, 80))
+                                    },
+                                    valueRange = 5f..80f
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("解锁/回桌面时以当前姿势为零点", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = config.gravityAutoCenterEnabled,
+                                    onCheckedChange = { viewModel.updateGravityOptions(autoCenterEnabled = it) }
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider()
+
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "桌面壁纸遮罩材质 (PecoClock)",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium
+                        )
+                        val selectedMaterial = com.example.wallpaperchanger.widget.ClockPlateMaterial.entries
+                            .firstOrNull { it.name == config.wallpaperMaterialName }
+                            ?: com.example.wallpaperchanger.widget.ClockPlateMaterial.NONE
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ClockPlateMaterial.entries.forEach { mat ->
+                                FilterChip(
+                                    selected = selectedMaterial == mat,
+                                    onClick = { viewModel.updateWallpaperMaterial(mat.name) },
+                                    label = { Text(mat.label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                        if (selectedMaterial != ClockPlateMaterial.NONE) {
+                            var matAlphaDraft by remember(config.wallpaperMaterialAlpha) { mutableStateOf(config.wallpaperMaterialAlpha.toFloat()) }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("材质遮罩透明度", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    text = "${matAlphaDraft.toInt()}%",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = matAlphaDraft,
+                                onValueChange = { matAlphaDraft = it },
+                                onValueChangeFinished = {
+                                    viewModel.updateWallpaperMaterial(config.wallpaperMaterialName, matAlphaDraft.toInt())
+                                },
+                                valueRange = 0f..100f
+                            )
+                        }
+                    }
+
                     HorizontalDivider()
 
                     Column {
+                        var dimDraft by remember(config.dimPercent) { mutableStateOf(config.dimPercent.toFloat()) }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
@@ -725,15 +890,16 @@ fun AutomationSettingsScreen(
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = "${config.dimPercent}%",
+                                text = "${dimDraft.toInt()}%",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.SemiBold
                             )
                         }
                         Slider(
-                            value = config.dimPercent.toFloat(),
-                            onValueChange = { viewModel.updateDimPercent(it.toInt()) },
+                            value = dimDraft,
+                            onValueChange = { dimDraft = it },
+                            onValueChangeFinished = { viewModel.updateDimPercent(dimDraft.toInt()) },
                             valueRange = 0f..80f
                         )
                     }
@@ -787,6 +953,7 @@ fun AutomationSettingsScreen(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("小时自动重扫相册", style = MaterialTheme.typography.bodySmall)
                     }
+                    }
                 }
             }
 
@@ -826,73 +993,6 @@ fun AutomationSettingsScreen(
             onSave = { fxIds, easeIds ->
                 viewModel.updateFxSelection(fxIds, easeIds, config.transitionDurationMs)
                 showFxMatrixDialog = false
-            }
-        )
-    }
-
-    if (showCustomIconFilePicker) {
-        SettingsLocalImagePickerDialog(
-            onDismiss = { showCustomIconFilePicker = false },
-            onSelectFile = { filePath ->
-                showCustomIconFilePicker = false
-                customIconCropSource = filePath
-            }
-        )
-    }
-
-    customIconCropSource?.let { srcPath ->
-        SquareImageCropDialog(
-            sourceFilePath = srcPath,
-            onDismiss = { customIconCropSource = null },
-            onCropped = { croppedPath ->
-                customAppIconPath = croppedPath
-                customAppIconPrefs.edit().putString("custom_app_icon_path", croppedPath).apply()
-                customIconCropSource = null
-                if (!StoragePermissionHelper.hasPinShortcutPermission(context)) {
-                    showShortcutPermDialog = true
-                } else {
-                    scope.launch {
-                        val ok = ShortcutHelper.pinShortcut(
-                            context = context,
-                            actionType = ShortcutActionType.OPEN_APP,
-                            customLabel = "瞬幕",
-                            iconFilePath = croppedPath
-                        )
-                        viewModel.postMessage(
-                            if (ok) "已更新自定义图标并请求生成「瞬幕」桌面图标" else "已保存自定义图标预览"
-                        )
-                    }
-                }
-            }
-        )
-    }
-
-    if (showShortcutPermDialog) {
-        AlertDialog(
-            onDismissRequest = { showShortcutPermDialog = false },
-            title = { Text("需要开启「桌面快捷方式」权限") },
-            text = {
-                Text(
-                    "自定义图片已保存。由于 Android 系统限制，自定义照片无法直接替换原应用图标，需通过生成自定义图标的「瞬幕」桌面快捷方式实现。\n\n" +
-                        "当前小米澎湃 OS 拦截了桌面快捷方式创建，请点击「前往开启权限」，开启「桌面快捷方式」后即可生成。"
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showShortcutPermDialog = false
-                        context.startActivity(
-                            StoragePermissionHelper.createMiuiPermissionEditorIntent(context)
-                        )
-                    }
-                ) {
-                    Text("前往开启权限")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showShortcutPermDialog = false }) {
-                    Text("暂不开启")
-                }
             }
         )
     }
@@ -1056,8 +1156,10 @@ private fun FxMatrixPickerDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Column {
+                    val totalFx = WallpaperFxEngine.PRESETS.size
+                    val totalEase = WallpaperFxEngine.EASES.size
                     Text(
-                        text = "自定义动效组合 (40×5 = 200种)",
+                        text = "自定义动效组合 (${totalFx}×${totalEase} = ${totalFx * totalEase}种)",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1114,13 +1216,16 @@ private fun FxMatrixPickerDialog(
                 HorizontalDivider()
 
                 // 40 Presets 2-column grid
+                val checkedFxCount by remember {
+                    androidx.compose.runtime.derivedStateOf { selectedFx.count { it.value } }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "遮罩动效（${selectedFx.count { it.value }}/${WallpaperFxEngine.PRESETS.size}）",
+                        text = "遮罩动效（$checkedFxCount/${WallpaperFxEngine.PRESETS.size}）",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -1144,7 +1249,11 @@ private fun FxMatrixPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(WallpaperFxEngine.PRESETS, key = { it.id }) { preset ->
+                    items(
+                        items = WallpaperFxEngine.PRESETS,
+                        key = { it.id },
+                        contentType = { "fx_preset" }
+                    ) { preset ->
                         val isChecked = selectedFx[preset.id] == true
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -1158,21 +1267,32 @@ private fun FxMatrixPickerDialog(
                             } else {
                                 null
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { selectedFx[preset.id] = !isChecked }
+                            onClick = { selectedFx[preset.id] = !isChecked },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Checkbox(
-                                    checked = isChecked,
-                                    onCheckedChange = { selectedFx[preset.id] = it },
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(
+                                            if (isChecked) MaterialTheme.colorScheme.primary
+                                            else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isChecked) {
+                                        Text(
+                                            text = "✓",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onPrimary
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "${preset.id + 1}. ${preset.name}",
                                     style = MaterialTheme.typography.labelSmall,

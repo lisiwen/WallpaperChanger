@@ -1,6 +1,7 @@
 package com.example.wallpaperchanger.ui.screens.home
 
 import android.app.Activity
+import android.content.Intent
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Refresh
@@ -42,6 +44,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
@@ -98,7 +101,8 @@ import java.io.File
 @Composable
 fun HomeScreen(
     viewModel: WallpaperViewModel,
-    onNavigateToGroups: () -> Unit
+    onNavigateToGroups: () -> Unit,
+    onLocateWallpaper: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -107,23 +111,32 @@ fun HomeScreen(
     val activeImageCount by viewModel.activeImageCount.collectAsState()
 
     val serviceClassName = InstantWallpaperService::class.java.name
-    var hasStoragePerm by remember { mutableStateOf(StoragePermissionHelper.hasAllFilesAccess()) }
-    var isWallpaperActive by remember {
-        mutableStateOf(StoragePermissionHelper.isWallpaperServiceActive(context, serviceClassName))
-    }
-    var isIgnoringBattery by remember {
-        mutableStateOf(StoragePermissionHelper.isIgnoringBatteryOptimizations(context))
-    }
-    var hasChangeWallpaperPerm by remember {
-        mutableStateOf(StoragePermissionHelper.hasChangeWallpaperPermission(context))
-    }
-    var hasPinShortcutPerm by remember {
-        mutableStateOf(StoragePermissionHelper.hasPinShortcutPermission(context))
-    }
-    var hasOverlayPerm by remember {
-        mutableStateOf(StoragePermissionHelper.canDrawOverlays(context))
-    }
+    var hasStoragePerm by remember { mutableStateOf(true) }
+    var isWallpaperActive by remember { mutableStateOf(true) }
+    var isIgnoringBattery by remember { mutableStateOf(true) }
+    var hasChangeWallpaperPerm by remember { mutableStateOf(true) }
+    var hasPinShortcutPerm by remember { mutableStateOf(true) }
+    var hasOverlayPerm by remember { mutableStateOf(true) }
     val isXiaomi = remember { StoragePermissionHelper.isXiaomiDevice() }
+
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val s = StoragePermissionHelper.hasAllFilesAccess()
+            val w = StoragePermissionHelper.isWallpaperServiceActive(context, serviceClassName)
+            val b = StoragePermissionHelper.isIgnoringBatteryOptimizations(context)
+            val c = StoragePermissionHelper.hasChangeWallpaperPermission(context)
+            val p = StoragePermissionHelper.hasPinShortcutPermission(context)
+            val o = StoragePermissionHelper.canDrawOverlays(context)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                hasStoragePerm = s
+                isWallpaperActive = w
+                isIgnoringBattery = b
+                hasChangeWallpaperPerm = c
+                hasPinShortcutPerm = p
+                hasOverlayPerm = o
+            }
+        }
+    }
     var showChangeWallpaperPermDialog by remember { mutableStateOf(false) }
     var liveWallpaperLaunchStartMs by remember { mutableLongStateOf(0L) }
     val liveWallpaperLauncher = rememberLauncherForActivityResult(
@@ -336,19 +349,33 @@ fun HomeScreen(
                             modifier = Modifier.fillMaxSize()
                         )
 
-                        // Top-right button to choose another app
-                        FilledTonalIconButton(
-                            onClick = { openWithTargetPath = currentPath },
+                        // Top-right buttons: locate in gallery + choose another app
+                        Row(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(10.dp)
-                                .size(36.dp)
+                                .padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "选择应用打开",
-                                modifier = Modifier.size(18.dp)
-                            )
+                            FilledTonalIconButton(
+                                onClick = { if (currentPath != null) onLocateWallpaper(currentPath) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.FolderOpen,
+                                    contentDescription = "在图库中定位当前壁纸",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            FilledTonalIconButton(
+                                onClick = { openWithTargetPath = currentPath },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.OpenInNew,
+                                    contentDescription = "选择应用打开",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
 
                         Box(

@@ -18,6 +18,7 @@ class WallpaperRepository private constructor(context: Context) {
     private val db = WallpaperDatabase.getInstance(appContext)
     private val dao = db.wallpaperDao()
     private val prefs = AppPreferences.getInstance(appContext)
+    private val rotationPrefs = appContext.getSharedPreferences("rotation_cursor_prefs", Context.MODE_PRIVATE)
     private val selectionMutex = Mutex()
 
     suspend fun getOrCreateConfig(): WallpaperConfigEntity {
@@ -87,46 +88,49 @@ class WallpaperRepository private constructor(context: Context) {
             }
 
             // Step 1: Select target folder based on folderMode
+            val lastFolderId = rotationPrefs.getLong("last_folder_id", -1L)
             val selectedFolder = if (candidateFolders.size == 1) {
                 candidateFolders.first()
             } else {
                 when (folderMode) {
                     PlayMode.SEQUENTIAL -> {
-                        val currentFolderIdx = candidateFolders.indexOfFirst {
-                            config.currentWallpaperPath?.startsWith(it.folderPath + File.separator) == true
-                        }
+                        val currentFolderIdx = candidateFolders.indexOfFirst { it.id == lastFolderId }
+                            .takeIf { it >= 0 }
+                            ?: candidateFolders.indexOfFirst {
+                                config.currentWallpaperPath?.startsWith(it.folderPath + File.separator) == true
+                            }
                         if (currentFolderIdx < 0) {
                             candidateFolders.first()
                         } else {
-                            // Stay in current folder if it still has unplayed images, else advance
-                            val curFolder = candidateFolders[currentFolderIdx]
-                            val curImages = dao.getImagesByFolder(curFolder.id).filter { File(it.filePath).isFile }
-                            val playedInCur = dao.getPlayedPaths(curFolder.id).toHashSet()
-                            val hasMoreInCur = when (imageMode) {
-                                PlayMode.SHUFFLE_NO_REPEAT -> curImages.any { it.filePath !in playedInCur }
-                                PlayMode.SEQUENTIAL -> {
-                                    val imgIdx = curImages.indexOfFirst { it.filePath == config.currentWallpaperPath }
-                                    imgIdx in 0 until (curImages.size - 1)
-                                }
-                            }
-                            if (hasMoreInCur) {
-                                curFolder
-                            } else {
-                                dao.clearHistoryForGroup(curFolder.id)
-                                candidateFolders[(currentFolderIdx + 1).mod(candidateFolders.size)]
-                            }
+                            candidateFolders[(currentFolderIdx + 1).mod(candidateFolders.size)]
                         }
                     }
 
                     PlayMode.SHUFFLE_NO_REPEAT -> {
-                        candidateFolders[Random.nextInt(candidateFolders.size)]
+                        val validIds = candidateFolders.map { it.id }.toSet()
+                        val rawQueue = rotationPrefs.getString("shuffled_folder_queue", "") ?: ""
+                        var queue = rawQueue.split(",")
+                            .mapNotNull { it.trim().toLongOrNull() }
+                            .filter { it in validIds }
+                            .toMutableList()
+                        if (queue.isEmpty()) {
+                            queue = candidateFolders.map { it.id }.shuffled().toMutableList()
+                            if (queue.size > 1 && queue.first() == lastFolderId) {
+                                queue.add(queue.removeAt(0))
+                            }
+                        }
+                        val nextId = queue.removeAt(0)
+                        rotationPrefs.edit()
+                            .putString("shuffled_folder_queue", queue.joinToString(","))
+                            .apply()
+                        candidateFolders.firstOrNull { it.id == nextId } ?: candidateFolders.first()
                     }
                 }
             }
+            rotationPrefs.edit().putLong("last_folder_id", selectedFolder.id).apply()
 
-            // Step 2: Select image inside selectedFolder based on imageMode
+            // Step 2: Select image inside selectedFolder based on imageMode (lazy File.isFile check)
             val availableImages = dao.getImagesByFolder(selectedFolder.id)
-                .filter { File(it.filePath).isFile }
             if (availableImages.isEmpty()) {
                 return@withLock null
             }
@@ -135,13 +139,29 @@ class WallpaperRepository private constructor(context: Context) {
             var nextSequentialIndex = config.sequentialIndex
             val chosenPath = when (imageMode) {
                 PlayMode.SEQUENTIAL -> {
-                    val curIdx = availableImages.indexOfFirst { it.filePath == config.currentWallpaperPath }
-                    nextSequentialIndex = if (curIdx >= 0) {
-                        (curIdx + 1).mod(availableImages.size)
+                    val savedFolderIdx = rotationPrefs.getInt("folder_seq_idx_${selectedFolder.id}", -1)
+                    val startIdx = if (savedFolderIdx >= 0) {
+                        (savedFolderIdx + 1).mod(availableImages.size)
                     } else {
-                        0
+                        val curIdx = availableImages.indexOfFirst { it.filePath == config.currentWallpaperPath }
+                        if (curIdx >= 0) (curIdx + 1).mod(availableImages.size) else 0
                     }
-                    availableImages[nextSequentialIndex].filePath
+                    var pickedIdx = startIdx
+                    var pickedPath: String? = null
+                    val maxTries = minOf(12, availableImages.size)
+                    for (offset in 0 until maxTries) {
+                        val idx = (startIdx + offset).mod(availableImages.size)
+                        val candidate = availableImages[idx].filePath
+                        if (File(candidate).isFile) {
+                            pickedIdx = idx
+                            pickedPath = candidate
+                            break
+                        }
+                    }
+                    if (pickedPath == null) return@withLock null
+                    nextSequentialIndex = pickedIdx
+                    rotationPrefs.edit().putInt("folder_seq_idx_${selectedFolder.id}", pickedIdx).apply()
+                    pickedPath
                 }
 
                 PlayMode.SHUFFLE_NO_REPEAT -> {
@@ -156,15 +176,26 @@ class WallpaperRepository private constructor(context: Context) {
                             availableImages
                         }
                     }
-                    val picked = unplayed[Random.nextInt(unplayed.size)]
+                    var pickedPath: String? = null
+                    val pool = unplayed.toMutableList()
+                    val maxTries = minOf(12, pool.size)
+                    for (i in 0 until maxTries) {
+                        val idx = Random.nextInt(pool.size)
+                        val candidate = pool.removeAt(idx)
+                        if (File(candidate.filePath).isFile) {
+                            pickedPath = candidate.filePath
+                            break
+                        }
+                    }
+                    val finalPath = pickedPath ?: return@withLock null
                     dao.recordPlayed(
                         PlayHistoryEntity(
                             groupId = historyKey,
-                            imagePath = picked.filePath,
+                            imagePath = finalPath,
                             playedAt = System.currentTimeMillis()
                         )
                     )
-                    picked.filePath
+                    finalPath
                 }
             }
 
@@ -210,7 +241,8 @@ class WallpaperRepository private constructor(context: Context) {
         return WallpaperFxEngine.resolveRandomSpec(
             selectedFxIdsCsv = config.selectedFxIdsCsv,
             selectedEaseIdsCsv = config.selectedEaseIdsCsv,
-            durationMs = config.transitionDurationMs
+            durationMs = config.transitionDurationMs,
+            elementScalePercent = config.fxElementScalePercent
         )
     }
 
