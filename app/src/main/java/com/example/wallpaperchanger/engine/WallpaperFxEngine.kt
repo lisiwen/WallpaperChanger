@@ -984,29 +984,32 @@ object WallpaperFxEngine {
         val blurRadius = (blurPeak * 34f * k).coerceIn(0f, 80f)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && canvas.isHardwareAccelerated && blurRadius > 0.8f) {
-            val node = RenderNode("fx_blur_dissolve").apply {
-                setPosition(0, 0, w, h)
-                setRenderEffect(RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP))
+            try {
+                val node = RenderNode("fx_blur_dissolve").apply {
+                    setPosition(0, 0, w, h)
+                    setRenderEffect(RenderEffect.createBlurEffect(blurRadius, blurRadius, Shader.TileMode.CLAMP))
+                }
+                val rec = node.beginRecording()
+                basePaint.alpha = 255
+                rec.drawBitmap(prev, prevMatrix, basePaint)
+                overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
+                rec.drawBitmap(cur, curMatrix, overlayPaint)
+                node.endRecording()
+                canvas.drawRenderNode(node)
+                return
+            } catch (_: Throwable) {
             }
-            val rec = node.beginRecording()
-            basePaint.alpha = 255
-            rec.drawBitmap(prev, prevMatrix, basePaint)
-            overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
-            rec.drawBitmap(cur, curMatrix, overlayPaint)
-            node.endRecording()
-            canvas.drawRenderNode(node)
-        } else {
-            val breathe = 1f + blurPeak * 0.04f
-            fxWorkMatrix.set(prevMatrix)
-            fxWorkMatrix.postScale(breathe, breathe, w * 0.5f, h * 0.5f)
-            basePaint.alpha = 255
-            canvas.drawBitmap(prev, fxWorkMatrix, basePaint)
-
-            fxWorkMatrix.set(curMatrix)
-            fxWorkMatrix.postScale(breathe, breathe, w * 0.5f, h * 0.5f)
-            overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
-            canvas.drawBitmap(cur, fxWorkMatrix, overlayPaint)
         }
+        val breathe = 1f + blurPeak * 0.04f
+        fxWorkMatrix.set(prevMatrix)
+        fxWorkMatrix.postScale(breathe, breathe, w * 0.5f, h * 0.5f)
+        basePaint.alpha = 255
+        canvas.drawBitmap(prev, fxWorkMatrix, basePaint)
+
+        fxWorkMatrix.set(curMatrix)
+        fxWorkMatrix.postScale(breathe, breathe, w * 0.5f, h * 0.5f)
+        overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
+        canvas.drawBitmap(cur, fxWorkMatrix, overlayPaint)
     }
 
     private fun drawStaggeredSlide(

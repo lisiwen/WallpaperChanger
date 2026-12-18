@@ -477,6 +477,7 @@ class WallpaperRenderer(
             var drawnPrevMatrix: android.graphics.Matrix? = null
             var drawnTransitionProgress = 1f
             var activeBgForOverlay: Bitmap = cur
+            var activePrevBgForOverlay: Bitmap? = prev
             if (prev != null && !prev.isRecycled && progress < 1f && spec != null && cells.isNotEmpty()) {
                 val effPrev = resolveEffectiveRenderBitmap(prev, width, height, currentLandscapeMode, currentFitBlur, currentFitBlurStrength)
                 val effCur = resolveEffectiveRenderBitmap(cur, width, height, currentLandscapeMode, currentFitBlur, currentFitBlurStrength)
@@ -490,25 +491,36 @@ class WallpaperRenderer(
                     effCur, width, height, currentScaleMode, effModeCur,
                     pEnabled, pNormX, pNormY, pTiltDeg, pageNormX
                 )
-                WallpaperFxEngine.drawFxFrame(
-                    canvas = canvas,
-                    prev = effPrev,
-                    cur = effCur,
-                    prevMatrix = prevMatrix,
-                    curMatrix = curMatrix,
-                    globalProgress = progress.coerceIn(0f, 1f),
-                    cells = cells,
-                    interpolator = spec.ease.interpolator,
-                    basePaint = basePaint,
-                    overlayPaint = overlayPaint,
-                    clipPath = clipPath,
-                    tempRect = tempRect,
-                    preset = spec.preset
-                )
+                val clampedProgress = progress.coerceIn(0f, 1f)
+                try {
+                    WallpaperFxEngine.drawFxFrame(
+                        canvas = canvas,
+                        prev = effPrev,
+                        cur = effCur,
+                        prevMatrix = prevMatrix,
+                        curMatrix = curMatrix,
+                        globalProgress = clampedProgress,
+                        cells = cells,
+                        interpolator = spec.ease.interpolator,
+                        basePaint = basePaint,
+                        overlayPaint = overlayPaint,
+                        clipPath = clipPath,
+                        tempRect = tempRect,
+                        preset = spec.preset
+                    )
+                } catch (_: Throwable) {
+                    overlayPaint.shader = null
+                    basePaint.shader = null
+                    basePaint.alpha = 255
+                    canvas.drawBitmap(effPrev, prevMatrix, basePaint)
+                    overlayPaint.alpha = (clampedProgress * 255f).toInt().coerceIn(0, 255)
+                    canvas.drawBitmap(effCur, curMatrix, overlayPaint)
+                }
                 activeBgForOverlay = effCur
+                activePrevBgForOverlay = effPrev
                 drawnCurMatrix = curMatrix
                 drawnPrevMatrix = prevMatrix
-                drawnTransitionProgress = progress.coerceIn(0f, 1f)
+                drawnTransitionProgress = clampedProgress
             } else {
                 val effCur = resolveEffectiveRenderBitmap(cur, width, height, currentLandscapeMode, currentFitBlur, currentFitBlurStrength)
                 val effMode = if (effCur !== cur) LandscapeWallpaperMode.FILL_CENTER else currentLandscapeMode
@@ -523,15 +535,18 @@ class WallpaperRenderer(
             }
 
             if (currentMaterial != ClockPlateMaterial.NONE && currentMaterialAlpha > 0) {
-                val matBmp = ensureWallpaperMaterialBitmap(width, height, currentMaterial, currentMaterialAlpha)
-                if (matBmp != null && !matBmp.isRecycled) {
-                    basePaint.alpha = 255
-                    canvas.drawBitmap(
-                        matBmp,
-                        android.graphics.Rect(0, 0, matBmp.width, matBmp.height),
-                        android.graphics.Rect(0, 0, width, height),
-                        basePaint
-                    )
+                try {
+                    val matBmp = ensureWallpaperMaterialBitmap(width, height, currentMaterial, currentMaterialAlpha)
+                    if (matBmp != null && !matBmp.isRecycled) {
+                        basePaint.alpha = 255
+                        canvas.drawBitmap(
+                            matBmp,
+                            android.graphics.Rect(0, 0, matBmp.width, matBmp.height),
+                            android.graphics.Rect(0, 0, width, height),
+                            basePaint
+                        )
+                    }
+                } catch (_: Throwable) {
                 }
             }
 
@@ -540,16 +555,19 @@ class WallpaperRenderer(
                 canvas.drawColor(Color.argb(alpha, 0, 0, 0))
             }
 
-            particleOverlay.draw(
-                canvas = canvas,
-                width = width,
-                height = height,
-                bgBitmap = activeBgForOverlay,
-                bgMatrix = drawnCurMatrix,
-                prevBgBitmap = prev,
-                prevBgMatrix = drawnPrevMatrix,
-                transitionProgress = drawnTransitionProgress
-            )
+            try {
+                particleOverlay.draw(
+                    canvas = canvas,
+                    width = width,
+                    height = height,
+                    bgBitmap = activeBgForOverlay,
+                    bgMatrix = drawnCurMatrix,
+                    prevBgBitmap = activePrevBgForOverlay,
+                    prevBgMatrix = drawnPrevMatrix,
+                    transitionProgress = drawnTransitionProgress
+                )
+            } catch (_: Throwable) {
+            }
         } catch (_: Throwable) {
         } finally {
             if (canvas != null) {

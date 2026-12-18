@@ -501,6 +501,8 @@ fun LargeFolderPickerCard(
     var sheetOffsetY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
+        com.example.wallpaperchanger.engine.ParallaxConfigStore.load(context)
+        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.load(context)
         withContext(Dispatchers.IO) {
             val favs = com.example.wallpaperchanger.data.preferences.FavoritesStore.load(context.applicationContext)
             val favEnabled = com.example.wallpaperchanger.data.preferences.FavoritesStore.enabledInRotation.value
@@ -901,6 +903,8 @@ fun WallpaperQuickMenuCard(
     var sheetOffsetY by remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(Unit) {
+        com.example.wallpaperchanger.engine.ParallaxConfigStore.load(context)
+        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.load(context)
         withContext(Dispatchers.IO) {
             val cfg = WallpaperRepository.getInstance(context.applicationContext).getOrCreateConfig()
             val allFolders = WallpaperDatabase.getInstance(context.applicationContext)
@@ -995,7 +999,7 @@ fun WallpaperQuickMenuCard(
         var editOrderMode by remember { mutableStateOf(false) }
 
         Column(modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 14.dp).navigationBarsPadding()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().weight(1f, fill = false)) {
                 SheetDragHandle(sheetOffsetY)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1609,34 +1613,47 @@ fun WallpaperQuickMenuCard(
                         LaunchedEffect(Unit) {
                             com.example.wallpaperchanger.engine.ParallaxConfigStore.load(context)
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                         ) {
-                            com.example.wallpaperchanger.engine.ParticlePreset.entries.forEach { preset ->
-                                FilterChip(
-                                    selected = pCfg.particlePreset == preset,
-                                    onClick = {
-                                        com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
-                                            context, pCfg.copy(particlePreset = preset), notifyService = true
-                                        )
-                                    },
-                                    label = { Text(preset.label) }
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = "粒子预设（点击切换）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                            }
-                            pCfg.customSlots.forEach { slot ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = {
-                                        com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
-                                            context, pCfg.applyCustomSlot(slot), notifyService = true
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    com.example.wallpaperchanger.engine.ParticlePreset.entries.forEach { preset ->
+                                        FilterChip(
+                                            selected = pCfg.particlePreset == preset,
+                                            onClick = {
+                                                com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
+                                                    context, pCfg.copy(particlePreset = preset), notifyService = true
+                                                )
+                                            },
+                                            label = { Text(preset.label) }
                                         )
-                                    },
-                                    label = { Text("★ ${slot.name}") }
-                                )
+                                    }
+                                    pCfg.customSlots.forEach { slot ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
+                                                    context, pCfg.applyCustomSlot(slot), notifyService = true
+                                                )
+                                            },
+                                            label = { Text("★ ${slot.name}") }
+                                        )
+                                    }
+                                }
                             }
                         }
                     } else if (showQuickPresetStrip == "dock") {
@@ -1644,43 +1661,56 @@ fun WallpaperQuickMenuCard(
                         LaunchedEffect(Unit) {
                             com.example.wallpaperchanger.engine.LiquidGlassConfigStore.load(context)
                         }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                         ) {
-                            FilterChip(
-                                selected = !gCfg.enabled,
-                                onClick = {
-                                    com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
-                                        context, gCfg.copy(enabled = false), notifyService = true
+                            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Text(
+                                    text = "Dock 预设（点击切换）",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = !gCfg.enabled,
+                                        onClick = {
+                                            com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                                context, gCfg.copy(enabled = false), notifyService = true
+                                            )
+                                        },
+                                        label = { Text("关闭 Dock") }
                                     )
-                                },
-                                label = { Text("关闭 Dock") }
-                            )
-                            com.example.wallpaperchanger.engine.DockThemePreset.entries.forEach { preset ->
-                                FilterChip(
-                                    selected = gCfg.enabled && gCfg.style == preset.style,
-                                    onClick = {
-                                        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
-                                            context, gCfg.applyThemePreset(preset), notifyService = true
+                                    com.example.wallpaperchanger.engine.DockThemePreset.entries.forEach { preset ->
+                                        FilterChip(
+                                            selected = gCfg.enabled && gCfg.style == preset.style,
+                                            onClick = {
+                                                com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                                    context, gCfg.applyThemePreset(preset), notifyService = true
+                                                )
+                                            },
+                                            label = { Text(preset.label) }
                                         )
-                                    },
-                                    label = { Text(preset.label) }
-                                )
-                            }
-                            gCfg.customSlots.forEach { slot ->
-                                FilterChip(
-                                    selected = false,
-                                    onClick = {
-                                        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
-                                            context, gCfg.applyCustomSlot(slot), notifyService = true
+                                    }
+                                    gCfg.customSlots.forEach { slot ->
+                                        FilterChip(
+                                            selected = false,
+                                            onClick = {
+                                                com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                                    context, gCfg.applyCustomSlot(slot), notifyService = true
+                                                )
+                                            },
+                                            label = { Text("★ ${slot.name}") }
                                         )
-                                    },
-                                    label = { Text("★ ${slot.name}") }
-                                )
+                                    }
+                                }
                             }
                         }
                     }
@@ -1690,7 +1720,7 @@ fun WallpaperQuickMenuCard(
                         columns = GridCells.Fixed(3),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                     ) {
                         items(orderedTiles.size, key = { orderedTiles[it].id }) { index ->
                             val tile = orderedTiles[index]

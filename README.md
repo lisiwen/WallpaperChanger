@@ -43,15 +43,13 @@
 
 ## 📸 界面与效果截图
 
-> 提示：可将手机实机截图放入 `docs/images/` 目录并对应下方文件名即可直接展示。
+| 应用首页 | 粒子悬浮调试 | 液态玻璃 Dock 调试 | 桌面实机效果 |
+| :---: | :---: | :---: | :---: |
+| ![应用首页](docs/images/screenshot_home.jpg)<br><sub>首页状态、当前壁纸与快捷操作</sub> | ![粒子悬浮调试](docs/images/screenshot_overlay.jpg)<br><sub>桌面实时调节粒子场景、数量与堆叠</sub> | ![Dock悬浮调试](docs/images/screenshot_dock.jpg)<br><sub>实时调节 iOS 26 液态玻璃与位置圆角</sub> | ![桌面效果](docs/images/screenshot_desktop.jpg)<br><sub>液态玻璃 Dock 与交互粒子实机效果</sub> |
 
-| 应用主界面与图库管理 | 粒子与液态玻璃悬浮调试 | 桌面 Dock 粒子与堆叠效果 |
+| 规则与过渡动效 | 桌面快捷菜单 | 快捷方式与小部件 |
 | :---: | :---: | :---: |
-| ![主界面与图库](docs/images/screenshot_home.png)<br><sub>首页状态总览、图库分组与置顶收藏</sub> | ![悬浮窗调试](docs/images/screenshot_overlay.png)<br><sub>桌面实时调节粒子预设、堆叠与玻璃材质</sub> | ![桌面效果](docs/images/screenshot_desktop.png)<br><sub>液态玻璃 Dock 与交互粒子/堆叠实机效果</sub> |
-
-| 过渡动效与自动化规则 | 桌面快捷方式与小部件 |
-| :---: | :---: |
-| ![规则与动效](docs/images/screenshot_rules.png)<br><sub>200 种动效组合、顺序/随机切换与三档调试提示</sub> | ![快捷方式](docs/images/screenshot_shortcuts.png)<br><sub>无闪屏桌面快捷方式与快速菜单</sub> |
+| ![规则与动效](docs/images/screenshot_rules.jpg)<br><sub>200 种动效组合、顺序/随机切换与调试提示</sub> | ![桌面快捷菜单](docs/images/screenshot_menu.jpg)<br><sub>桌面悬浮快速切图、预设选择与文件夹切换</sub> | ![快捷方式](docs/images/screenshot_shortcuts.jpg)<br><sub>无闪屏桌面快捷方式与 1×1 小部件</sub> |
 
 ---
 
