@@ -481,8 +481,12 @@ class WallpaperParticleOverlay {
                 glassCfg.cornerRadiusDp.coerceIn(0f, 120f) * density * 2.4f,
                 min(shelfRect.width(), shelfRect.height()) * 0.5f
             )
-            val maxShelfPile = min(shelfRect.height() * 0.45f, 44f * density)
-            shelfPileH = (stackHeightPx * 0.30f).coerceIn(6f * density, maxShelfPile)
+            val maxShelfPile = min(shelfRect.height() * 0.52f, 64f * density)
+            shelfPileH = if (cfg.stackStyle == ParticleStackStyle.NONE) {
+                0f
+            } else {
+                (stackHeightPx * 0.38f).coerceIn(10f * density, maxShelfPile)
+            }
         }
 
         if (!initialized || lastPhysicsPreset != cfg.particlePreset || lastContainerMode != cfg.containerMode) {
@@ -552,7 +556,9 @@ class WallpaperParticleOverlay {
                     }
                 }
             }
-            if (!dockInnerMode && particlesActive && cfg.stackStyle == ParticleStackStyle.NATURAL_PILE) {
+            if (!dockInnerMode && particlesActive &&
+                (cfg.stackStyle == ParticleStackStyle.NATURAL_PILE || cfg.stackStyle == ParticleStackStyle.EDGE_GLOW)
+            ) {
                 val shelfBmp = ensureShelfPileBitmap(
                     shelfW = shelfRect.width().toInt().coerceAtLeast(16),
                     pileH = shelfPileH,
@@ -1240,7 +1246,7 @@ class WallpaperParticleOverlay {
             val arcDy = sqrt((inset * inset - dx * dx).coerceAtLeast(0f))
             return (rect.top + inset) - arcDy
         }
-        if (style != ParticleStackStyle.NATURAL_PILE) return rect.top
+        if (style != ParticleStackStyle.NATURAL_PILE && style != ParticleStackStyle.EDGE_GLOW) return rect.top
 
         val flatSpan = (rect.width() - inset * 2f).coerceAtLeast(1f)
         val u = ((xPx - flatLeft) / flatSpan).coerceIn(0f, 1f)
@@ -1593,16 +1599,17 @@ class WallpaperParticleOverlay {
 
         c.save()
         c.clipPath(path)
+        val blurR = min(
+            (when (preset) {
+                ParticlePreset.SNOW, ParticlePreset.FIREFLY, ParticlePreset.BUTTERFLY -> 1.2f
+                ParticlePreset.DUST -> 3.0f
+                else -> 3.4f
+            }) * density,
+            hInt * 0.22f
+        ).coerceAtLeast(0.5f)
         val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.FILL
-            maskFilter = BlurMaskFilter(
-                (when (preset) {
-                    ParticlePreset.SNOW, ParticlePreset.FIREFLY, ParticlePreset.BUTTERFLY -> 1.2f
-                    ParticlePreset.DUST -> 3.0f
-                    else -> 3.4f
-                }) * density,
-                BlurMaskFilter.Blur.NORMAL
-            )
+            maskFilter = BlurMaskFilter(blurR, BlurMaskFilter.Blur.NORMAL)
             shader = LinearGradient(
                 0f, 0f, 0f, hInt.toFloat(),
                 intArrayOf(
