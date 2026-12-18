@@ -150,7 +150,13 @@ object WallpaperFxEngine {
         FxPreset(52, "水波纹扩散", FxPrimitive.SHADER_FX, pattern = "ripple"),
         FxPreset(53, "旋涡扭曲切换", FxPrimitive.SHADER_FX, pattern = "swirl"),
         FxPreset(54, "赛博故障切图", FxPrimitive.SHADER_FX, pattern = "glitch"),
-        FxPreset(55, "碎裂飞散（随机网格）", FxPrimitive.SHATTER, gx = 4, gy = 6, pattern = "shatter")
+        FxPreset(55, "碎裂飞散（随机网格）", FxPrimitive.SHATTER, gx = 4, gy = 6, pattern = "shatter"),
+        FxPreset(56, "万花筒对称展开", FxPrimitive.RADIAL_WIPE, pattern = "kaleidoscope"),
+        FxPreset(57, "对开帷幕拉开（随机横/竖）", FxPrimitive.RADIAL_WIPE, pattern = "curtain"),
+        FxPreset(58, "菱形棋盘展开", FxPrimitive.RADIAL_WIPE, pattern = "diamond"),
+        FxPreset(59, "胶片光影推进", FxPrimitive.SHADER_FX, pattern = "filmBurn"),
+        FxPreset(60, "3D 翻书折页（随机横/竖）", FxPrimitive.CAMERA_3D, pattern = "pageTurn"),
+        FxPreset(61, "波浪条纹交错（随机横/竖）", FxPrimitive.STAGGERED_SLIDE, gx = 10, gy = 10, pattern = "wave")
     )
 
     fun resolveRandomSpec(
@@ -185,6 +191,58 @@ object WallpaperFxEngine {
             ease = ease,
             durationMs = durationMs.coerceIn(100, 10_000),
             elementScalePercent = elementScalePercent.coerceIn(25, 150)
+        )
+    }
+
+    data class SequentialFxResult(
+        val spec: ResolvedFxSpec,
+        val nextFxIndex: Int,
+        val nextEaseIndex: Int
+    )
+
+    fun resolveSequentialSpec(
+        selectedFxIdsCsv: String,
+        selectedEaseIdsCsv: String,
+        durationMs: Int,
+        elementScalePercent: Int = 60,
+        fxIndex: Int = 0,
+        easeIndex: Int = 0
+    ): SequentialFxResult {
+        val fxIdSet = selectedFxIdsCsv.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .toSet()
+        val easeIdSet = selectedEaseIdsCsv.split(",")
+            .mapNotNull { it.trim().toIntOrNull() }
+            .toSet()
+
+        val fxPool = if (fxIdSet.isNotEmpty()) {
+            PRESETS.filter { it.id in fxIdSet }.ifEmpty { PRESETS }
+        } else {
+            PRESETS
+        }
+        val easePool = if (easeIdSet.isNotEmpty()) {
+            EASES.filter { it.id in easeIdSet }.ifEmpty { EASES }
+        } else {
+            EASES
+        }
+
+        val curFxIdx = fxIndex.mod(fxPool.size)
+        val curEaseIdx = easeIndex.mod(easePool.size)
+        val preset = fxPool[curFxIdx]
+        val ease = easePool[curEaseIdx]
+
+        val nextFxIdx = (curFxIdx + 1).mod(fxPool.size)
+        val nextEaseIdx = if (nextFxIdx == 0) (curEaseIdx + 1).mod(easePool.size) else curEaseIdx
+
+        return SequentialFxResult(
+            spec = ResolvedFxSpec(
+                preset = preset,
+                ease = ease,
+                durationMs = durationMs.coerceIn(100, 10_000),
+                elementScalePercent = elementScalePercent.coerceIn(25, 150)
+            ),
+            nextFxIndex = nextFxIdx,
+            nextEaseIndex = nextEaseIdx
         )
     }
 
@@ -714,6 +772,33 @@ object WallpaperFxEngine {
                     }
                 }
             }
+            "pageTurn" -> {
+                val clamped = t.coerceIn(0f, 1f)
+                basePaint.alpha = 255
+                canvas.drawBitmap(cur, curMatrix, basePaint)
+                if (clamped < 1f) {
+                    fxCamera.save()
+                    fxCamera.setLocation(0f, 0f, camZ)
+                    if (!isVertical) {
+                        fxCamera.rotateY(-110f * clamped)
+                    } else {
+                        fxCamera.rotateX(110f * clamped)
+                    }
+                    fxCamera.getMatrix(fxCameraMatrix)
+                    fxCamera.restore()
+                    if (!isVertical) {
+                        fxCameraMatrix.preTranslate(0f, -cy)
+                        fxCameraMatrix.postTranslate(0f, cy)
+                    } else {
+                        fxCameraMatrix.preTranslate(-cx, 0f)
+                        fxCameraMatrix.postTranslate(cx, 0f)
+                    }
+                    fxWorkMatrix.set(prevMatrix)
+                    fxWorkMatrix.postConcat(fxCameraMatrix)
+                    overlayPaint.alpha = ((1f - clamped * 0.7f) * 255f).toInt().coerceIn(0, 255)
+                    canvas.drawBitmap(prev, fxWorkMatrix, overlayPaint)
+                }
+            }
             else -> { // flip (random X or Y)
                 val showPrev = t < 0.5f
                 val deg = if (showPrev) {
@@ -825,6 +910,36 @@ object WallpaperFxEngine {
                         clipPath.lineTo(0f, d)
                     }
                 }
+                clipPath.close()
+            }
+            "kaleidoscope" -> {
+                val petals = 8
+                val maxR = hypot(cx, cy) + 8f
+                val halfSweep = (180f / petals) * t
+                tempRect.set(cx - maxR, cy - maxR, cx + maxR, cy + maxR)
+                for (i in 0 until petals) {
+                    val baseAngle = i * (360f / petals)
+                    clipPath.moveTo(cx, cy)
+                    clipPath.arcTo(tempRect, baseAngle - halfSweep, halfSweep * 2f)
+                    clipPath.close()
+                }
+            }
+            "curtain" -> {
+                if (dir % 2 == 0) {
+                    val halfW = cx * t
+                    clipPath.addRect(cx - halfW, 0f, cx + halfW, h, Path.Direction.CW)
+                } else {
+                    val halfH = cy * t
+                    clipPath.addRect(0f, cy - halfH, w, cy + halfH, Path.Direction.CW)
+                }
+            }
+            "diamond" -> {
+                val dx = (w * 0.65f + h * 0.35f) * t
+                val dy = (h * 0.65f + w * 0.35f) * t
+                clipPath.moveTo(cx, cy - dy)
+                clipPath.lineTo(cx + dx, cy)
+                clipPath.lineTo(cx, cy + dy)
+                clipPath.lineTo(cx - dx, cy)
                 clipPath.close()
             }
             else -> { // sweep
@@ -1118,6 +1233,33 @@ object WallpaperFxEngine {
             return
         }
 
+        if (pattern == "filmBurn") {
+            basePaint.alpha = 255
+            canvas.drawBitmap(prev, prevMatrix, basePaint)
+            overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(cur, curMatrix, overlayPaint)
+            val burnAlpha = (sin(t * Math.PI).toFloat() * 140f).toInt().coerceIn(0, 160)
+            if (burnAlpha > 2) {
+                val sweepX = w * t
+                val glowW = w * 0.45f
+                tempRect.set(sweepX - glowW, 0f, sweepX + glowW, h)
+                overlayPaint.shader = android.graphics.LinearGradient(
+                    tempRect.left, 0f, tempRect.right, 0f,
+                    intArrayOf(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.argb(burnAlpha, 255, 196, 118),
+                        android.graphics.Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                overlayPaint.alpha = 255
+                canvas.drawRect(tempRect, overlayPaint)
+                overlayPaint.shader = null
+            }
+            return
+        }
+
         if (pattern == "swirl") {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && canvas.isHardwareAccelerated) {
                 try {
@@ -1156,6 +1298,33 @@ object WallpaperFxEngine {
             fxWorkMatrix.postScale(1f + peak * 0.08f, 1f + peak * 0.08f, cx, cy)
             overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
             canvas.drawBitmap(cur, fxWorkMatrix, overlayPaint)
+            return
+        }
+
+        if (pattern == "filmBurn") {
+            basePaint.alpha = 255
+            canvas.drawBitmap(prev, prevMatrix, basePaint)
+            overlayPaint.alpha = (t * 255f).toInt().coerceIn(0, 255)
+            canvas.drawBitmap(cur, curMatrix, overlayPaint)
+            val burnAlpha = (sin(t * Math.PI).toFloat() * 140f).toInt().coerceIn(0, 160)
+            if (burnAlpha > 2) {
+                val sweepX = w * t
+                val glowW = w * 0.45f
+                tempRect.set(sweepX - glowW, 0f, sweepX + glowW, h)
+                overlayPaint.shader = android.graphics.LinearGradient(
+                    tempRect.left, 0f, tempRect.right, 0f,
+                    intArrayOf(
+                        android.graphics.Color.TRANSPARENT,
+                        android.graphics.Color.argb(burnAlpha, 255, 196, 118),
+                        android.graphics.Color.TRANSPARENT
+                    ),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                overlayPaint.alpha = 255
+                canvas.drawRect(tempRect, overlayPaint)
+                overlayPaint.shader = null
+            }
             return
         }
 

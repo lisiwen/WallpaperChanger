@@ -21,6 +21,7 @@ import com.example.wallpaperchanger.engine.WallpaperControlBus
 import com.example.wallpaperchanger.engine.WallpaperRepository
 import com.example.wallpaperchanger.ui.components.OpenWithAppDialog
 import com.example.wallpaperchanger.ui.theme.WallpaperChangerTheme
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,11 +47,12 @@ class ShortcutPickerDialogActivity : ComponentActivity() {
                             when {
                                 subPicker == ShortcutOverlayService.MODE_FOLDER_PICKER -> LargeFolderPickerCard(
                                     onSelectAll = {
-                                        lifecycleScope.launch(Dispatchers.IO) {
-                                            WallpaperRepository.getInstance(applicationContext)
+                                        val appCtx = applicationContext
+                                        CoroutineScope(Dispatchers.IO).launch {
+                                            WallpaperRepository.getInstance(appCtx)
                                                 .updateConfig { it.copy(activeFolderId = -1L) }
+                                            WallpaperControlBus.requestNextWallpaper(appCtx)
                                         }
-                                        WallpaperControlBus.requestNextWallpaper(this@ShortcutPickerDialogActivity)
                                         finish()
                                     },
                                     onSelectFolder = { folder ->
@@ -132,11 +134,12 @@ class ShortcutPickerDialogActivity : ComponentActivity() {
                         ThemedShortcutOverlayWrapper(onDismiss = { finish() }) { requestClose ->
                             LargeFolderPickerCard(
                                 onSelectAll = {
-                                    lifecycleScope.launch(Dispatchers.IO) {
-                                        WallpaperRepository.getInstance(applicationContext)
+                                    val appCtx = applicationContext
+                                    CoroutineScope(Dispatchers.IO).launch {
+                                        WallpaperRepository.getInstance(appCtx)
                                             .updateConfig { it.copy(activeFolderId = -1L) }
+                                        WallpaperControlBus.requestNextWallpaper(appCtx)
                                     }
-                                    WallpaperControlBus.requestNextWallpaper(this@ShortcutPickerDialogActivity)
                                     finish()
                                 },
                                 onSelectFolder = { folder ->

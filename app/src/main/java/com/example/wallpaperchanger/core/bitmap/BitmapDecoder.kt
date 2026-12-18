@@ -75,6 +75,44 @@ object BitmapDecoder {
     }
 
     /**
+     * Automatically rotates (and optionally mirrors horizontally) a decoded bitmap
+     * when its orientation differs from the target surface orientation.
+     */
+    fun applyAutoRotationIfNeeded(
+        bitmap: Bitmap,
+        targetWidth: Int,
+        targetHeight: Int,
+        autoRotateEnabled: Boolean,
+        rotateAngle: Int,
+        mirror: Boolean
+    ): Bitmap {
+        if (!autoRotateEnabled || targetWidth <= 0 || targetHeight <= 0) return bitmap
+        val bmpW = bitmap.width
+        val bmpH = bitmap.height
+        if (bmpW == bmpH || targetWidth == targetHeight) return bitmap
+
+        val isBmpLandscape = bmpW > bmpH
+        val isTargetLandscape = targetWidth > targetHeight
+        if (isBmpLandscape == isTargetLandscape) return bitmap
+
+        val matrix = Matrix()
+        val angle = if (rotateAngle == 270) 270f else 90f
+        matrix.setRotate(angle)
+        if (mirror) {
+            matrix.postScale(-1f, 1f)
+        }
+        return try {
+            val rotated = Bitmap.createBitmap(bitmap, 0, 0, bmpW, bmpH, matrix, true)
+            if (rotated != bitmap) {
+                bitmap.recycle()
+            }
+            rotated
+        } catch (_: OutOfMemoryError) {
+            bitmap
+        }
+    }
+
+    /**
      * Computes a transformation matrix for [WallpaperScaleMode.FILL], [WallpaperScaleMode.FIT],
      * or [WallpaperScaleMode.STRETCH] with an optional [extraScale] (used for Zoom-Fade transition).
      */

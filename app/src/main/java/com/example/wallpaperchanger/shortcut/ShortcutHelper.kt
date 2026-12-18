@@ -23,6 +23,7 @@ enum class ShortcutActionType(val defaultTitle: String) {
     FOLDER_PICKER("选择相册"),
     VIEW_ORIGINAL("查看原图"),
     LOCATE_IN_APP("应用内查看"),
+    TOGGLE_FAVORITE("收藏当前壁纸"),
     TOGGLE_PAUSE("暂停/恢复轮播"),
     OPEN_MENU("壁纸菜单"),
     OPEN_SETTINGS("壁纸设置"),
@@ -39,6 +40,7 @@ object ShortcutHelper {
     const val ACTION_FOLDER_PICKER = "com.example.wallpaperchanger.shortcut.FOLDER_PICKER"
     const val ACTION_VIEW_ORIGINAL = "com.example.wallpaperchanger.shortcut.VIEW_ORIGINAL"
     const val ACTION_LOCATE_IN_APP = "com.example.wallpaperchanger.shortcut.LOCATE_IN_APP"
+    const val ACTION_TOGGLE_FAVORITE = "com.example.wallpaperchanger.shortcut.TOGGLE_FAVORITE"
     const val ACTION_TOGGLE_PAUSE = "com.example.wallpaperchanger.shortcut.TOGGLE_PAUSE"
     const val ACTION_OPEN_MENU = "com.example.wallpaperchanger.shortcut.OPEN_MENU"
     const val ACTION_OPEN_SETTINGS = "com.example.wallpaperchanger.shortcut.OPEN_SETTINGS"
@@ -96,6 +98,7 @@ object ShortcutHelper {
             ShortcutActionType.FOLDER_PICKER -> ACTION_FOLDER_PICKER
             ShortcutActionType.VIEW_ORIGINAL -> ACTION_VIEW_ORIGINAL
             ShortcutActionType.LOCATE_IN_APP -> ACTION_LOCATE_IN_APP
+            ShortcutActionType.TOGGLE_FAVORITE -> ACTION_TOGGLE_FAVORITE
             ShortcutActionType.TOGGLE_PAUSE -> ACTION_TOGGLE_PAUSE
             ShortcutActionType.OPEN_MENU -> ACTION_OPEN_MENU
             ShortcutActionType.OPEN_SETTINGS -> ACTION_OPEN_SETTINGS

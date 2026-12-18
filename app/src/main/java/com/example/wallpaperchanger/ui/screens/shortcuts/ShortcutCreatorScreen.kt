@@ -138,6 +138,7 @@ fun ShortcutCreatorScreen(
     var invisibleWidget by remember { mutableStateOf(false) }
     var widgetIconSizeDp by remember { mutableIntStateOf(56) }
     var widgetCornerRadiusDp by remember { mutableIntStateOf(14) }
+    var showWidgetLabelShadow by remember { mutableStateOf(false) }
     var awaitingWidgetPinIds by remember { mutableStateOf<Set<Int>?>(null) }
     var showIconPresetDialog by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -559,7 +560,26 @@ fun ShortcutCreatorScreen(
                                 onValueChange = { widgetCornerRadiusDp = it.toInt().coerceIn(0, maxCorner) },
                                 valueRange = 0f..maxCorner.toFloat().coerceAtLeast(1f)
                             )
+                            if (customLabel.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("文字下方阴影", style = MaterialTheme.typography.labelSmall)
+                                    Switch(
+                                        checked = showWidgetLabelShadow,
+                                        onCheckedChange = { showWidgetLabelShadow = it }
+                                    )
+                                }
+                            }
                         }
+                    } else if (!isWidgetMode && (invisibleWidget || customLabel.isBlank())) {
+                        Text(
+                            text = "提示：澎湃 OS 对空名称的系统快捷方式会默认保留底部文字浅影；如需完全无字无影，建议改用上方「单格小部件 1×1」。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Text(
@@ -595,7 +615,8 @@ fun ShortcutCreatorScreen(
                                     label = if (invisibleWidget) "" else customLabel.trim(),
                                     iconFilePath = selectedIconPath,
                                     iconSizeDp = widgetIconSizeDp,
-                                    iconCornerRadiusDp = widgetCornerRadiusDp
+                                    iconCornerRadiusDp = widgetCornerRadiusDp,
+                                    showLabelShadow = showWidgetLabelShadow
                                 )
                             )
                             if (!ok) {

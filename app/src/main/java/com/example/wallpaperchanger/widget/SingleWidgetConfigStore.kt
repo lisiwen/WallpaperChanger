@@ -16,7 +16,8 @@ data class SingleWidgetConfig(
     val label: String = "",
     val iconFilePath: String? = null,
     val iconSizeDp: Int = 56,
-    val iconCornerRadiusDp: Int = 14
+    val iconCornerRadiusDp: Int = 14,
+    val showLabelShadow: Boolean = false
 )
 
 object SingleWidgetConfigStore {
@@ -34,6 +35,7 @@ object SingleWidgetConfigStore {
             .putString("icon_$appWidgetId", config.iconFilePath)
             .putInt("size_$appWidgetId", config.iconSizeDp.coerceIn(28, 84))
             .putInt("corner_$appWidgetId", config.iconCornerRadiusDp.coerceIn(0, 42))
+            .putBoolean("shadow_$appWidgetId", config.showLabelShadow)
             .apply()
     }
 
@@ -59,7 +61,8 @@ object SingleWidgetConfigStore {
             label = label,
             iconFilePath = prefs.getString("icon_$appWidgetId", null),
             iconSizeDp = prefs.getInt("size_$appWidgetId", defaultSize).coerceIn(28, 84),
-            iconCornerRadiusDp = prefs.getInt("corner_$appWidgetId", 14).coerceIn(0, 42)
+            iconCornerRadiusDp = prefs.getInt("corner_$appWidgetId", 14).coerceIn(0, 42),
+            showLabelShadow = prefs.getBoolean("shadow_$appWidgetId", false)
         )
     }
 
@@ -74,6 +77,7 @@ object SingleWidgetConfigStore {
             .remove("icon_$appWidgetId")
             .remove("size_$appWidgetId")
             .remove("corner_$appWidgetId")
+            .remove("shadow_$appWidgetId")
             .apply()
     }
 

@@ -4,6 +4,7 @@ import android.content.Context
 import com.example.wallpaperchanger.data.local.WallpaperDatabase
 import com.example.wallpaperchanger.data.local.entity.WallpaperFolderEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperImageEntity
+import com.example.wallpaperchanger.data.preferences.FavoritesStore
 import com.example.wallpaperchanger.engine.WallpaperControlBus
 import com.example.wallpaperchanger.engine.WallpaperRepository
 import kotlinx.coroutines.Dispatchers
@@ -110,6 +111,8 @@ object WallpaperFileActions {
                 refreshFolderCount(dao, targetFolder.id, now)
             }
 
+            FavoritesStore.replacePath(appContext, sourcePath, dstFile.absolutePath)
+
             val repo = WallpaperRepository.getInstance(appContext)
             val cfg = repo.getOrCreateConfig()
             if (cfg.currentWallpaperPath == sourcePath) {
@@ -140,6 +143,8 @@ object WallpaperFileActions {
             } else {
                 dao.deleteImageByPath(filePath)
             }
+
+            FavoritesStore.remove(appContext, filePath)
 
             val repo = WallpaperRepository.getInstance(appContext)
             val cfg = repo.getOrCreateConfig()
@@ -215,5 +220,19 @@ object WallpaperFileActions {
         val count = dao.getImageCountInFolder(folderId)
         val cover = dao.getFirstImagePathInFolder(folderId)
         dao.updateFolderScanInfo(folderId, count, now, cover)
+    }
+
+    fun cleanupOldTrash(context: Context, maxAgeMs: Long = 24 * 60 * 60 * 1000L) {
+        try {
+            val trashDir = File(context.applicationContext.cacheDir, "trash_undo")
+            if (!trashDir.exists() || !trashDir.isDirectory) return
+            val cutoff = System.currentTimeMillis() - maxAgeMs
+            trashDir.listFiles()?.forEach { f ->
+                if (f.isFile && f.lastModified() < cutoff) {
+                    f.delete()
+                }
+            }
+        } catch (_: Throwable) {
+        }
     }
 }

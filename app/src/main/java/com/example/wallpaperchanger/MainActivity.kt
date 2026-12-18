@@ -244,7 +244,7 @@ private fun WallpaperChangerApp(
 
                     HorizontalPager(
                         state = pagerState,
-                        beyondViewportPageCount = 3,
+                        beyondViewportPageCount = 1,
                         key = { topTabs[it].route },
                         modifier = Modifier.weight(1f)
                     ) { page ->
@@ -268,7 +268,10 @@ private fun WallpaperChangerApp(
                             TopTab.Automation -> AutomationSettingsScreen(
                                 viewModel = viewModel,
                                 onOpenParallaxSettings = {
-                                    navController.navigate("parallax_3d_settings")
+                                    navController.navigate("parallax_3d_settings/0")
+                                },
+                                onOpenDockSettings = {
+                                    navController.navigate("parallax_3d_settings/1")
                                 }
                             )
 
@@ -318,8 +321,10 @@ private fun WallpaperChangerApp(
                 )
             }
 
-            composable(route = "parallax_3d_settings") {
+            composable(route = "parallax_3d_settings/{tab}") { backStackEntry ->
+                val tab = backStackEntry.arguments?.getString("tab")?.toIntOrNull() ?: 0
                 ParallaxEffectSettingsScreen(
+                    initialTab = tab,
                     onBack = { navController.popBackStack() }
                 )
             }

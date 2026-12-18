@@ -4,7 +4,10 @@ import android.content.Context
 import com.example.wallpaperchanger.data.local.WallpaperDatabase
 import com.example.wallpaperchanger.data.local.entity.PlayHistoryEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperConfigEntity
+import com.example.wallpaperchanger.data.local.entity.WallpaperFolderEntity
+import com.example.wallpaperchanger.data.local.entity.WallpaperImageEntity
 import com.example.wallpaperchanger.data.preferences.AppPreferences
+import com.example.wallpaperchanger.data.preferences.FavoritesStore
 import com.example.wallpaperchanger.data.preferences.PlayMode
 import com.example.wallpaperchanger.data.preferences.TransitionEffect
 import kotlinx.coroutines.sync.Mutex
@@ -71,20 +74,64 @@ class WallpaperRepository private constructor(context: Context) {
             val imageMode = PlayMode.entries.firstOrNull { it.name == config.playModeName }
                 ?: PlayMode.SHUFFLE_NO_REPEAT
 
+            val favPaths = FavoritesStore.load(appContext)
+            val favEnabled = FavoritesStore.enabledInRotation.value
+            val favFolder = if (favPaths.isNotEmpty()) {
+                WallpaperFolderEntity(
+                    id = FAVORITES_VIRTUAL_FOLDER_ID,
+                    groupId = -1L,
+                    displayName = "我的收藏",
+                    folderPath = "FAVORITES",
+                    coverImagePath = favPaths.firstOrNull(),
+                    imageCount = favPaths.size,
+                    isEnabled = favEnabled
+                )
+            } else {
+                null
+            }
+
             val allEnabledFolders = dao.getAllFolders().filter { it.isEnabled && it.imageCount > 0 }
-            val candidateFolders = when {
+            val rawCandidates = when {
                 !folderIdsOverride.isNullOrEmpty() -> {
                     val overrideSet = folderIdsOverride.toSet()
-                    dao.getAllFolders().filter { it.id in overrideSet && it.imageCount > 0 }
+                    buildList {
+                        if (FAVORITES_VIRTUAL_FOLDER_ID in overrideSet && favFolder != null) {
+                            add(favFolder)
+                        }
+                        addAll(dao.getAllFolders().filter { it.id in overrideSet && it.imageCount > 0 })
+                    }
+                }
+                groupIdOverride != null && groupIdOverride > 0L -> {
+                    dao.getAllFolders().filter { it.groupId == groupIdOverride && it.imageCount > 0 }
+                }
+                config.activeFolderId == FAVORITES_VIRTUAL_FOLDER_ID -> {
+                    listOfNotNull(favFolder)
                 }
                 config.activeFolderId > 0L -> {
                     dao.getAllFolders().filter { it.id == config.activeFolderId && it.imageCount > 0 }
                 }
-                else -> allEnabledFolders
+                else -> {
+                    buildList {
+                        if (favEnabled && favFolder != null) add(favFolder)
+                        addAll(allEnabledFolders)
+                    }
+                }
             }
 
-            if (candidateFolders.isEmpty()) {
-                return@withLock null
+            val candidateFolders = if (rawCandidates.isNotEmpty()) {
+                rawCandidates
+            } else {
+                val fallback = buildList {
+                    if (favEnabled && favFolder != null) add(favFolder)
+                    addAll(allEnabledFolders)
+                }
+                if (fallback.isEmpty()) {
+                    return@withLock null
+                }
+                if (config.activeFolderId != -1L) {
+                    dao.upsertConfig(config.copy(activeFolderId = -1L))
+                }
+                fallback
             }
 
             // Step 1: Select target folder based on folderMode
@@ -130,7 +177,21 @@ class WallpaperRepository private constructor(context: Context) {
             rotationPrefs.edit().putLong("last_folder_id", selectedFolder.id).apply()
 
             // Step 2: Select image inside selectedFolder based on imageMode (lazy File.isFile check)
-            val availableImages = dao.getImagesByFolder(selectedFolder.id)
+            val availableImages = if (selectedFolder.id == FAVORITES_VIRTUAL_FOLDER_ID) {
+                favPaths.mapIndexed { idx, p ->
+                    val f = File(p)
+                    WallpaperImageEntity(
+                        id = -(idx + 1L),
+                        folderId = FAVORITES_VIRTUAL_FOLDER_ID,
+                        filePath = p,
+                        fileName = f.name,
+                        lastModified = f.lastModified(),
+                        fileSize = f.length()
+                    )
+                }
+            } else {
+                dao.getImagesByFolder(selectedFolder.id)
+            }
             if (availableImages.isEmpty()) {
                 return@withLock null
             }
@@ -238,6 +299,24 @@ class WallpaperRepository private constructor(context: Context) {
 
     suspend fun resolveNextFxSpec(): ResolvedFxSpec {
         val config = getOrCreateConfig()
+        val fxOpts = prefs.readFxBehaviorOptionsMultiProcess()
+        if (fxOpts.fxSequentialMode) {
+            val fxCursor = rotationPrefs.getInt("fx_seq_cursor", 0)
+            val easeCursor = rotationPrefs.getInt("ease_seq_cursor", 0)
+            val result = WallpaperFxEngine.resolveSequentialSpec(
+                selectedFxIdsCsv = config.selectedFxIdsCsv,
+                selectedEaseIdsCsv = config.selectedEaseIdsCsv,
+                durationMs = config.transitionDurationMs,
+                elementScalePercent = config.fxElementScalePercent,
+                fxIndex = fxCursor,
+                easeIndex = easeCursor
+            )
+            rotationPrefs.edit()
+                .putInt("fx_seq_cursor", result.nextFxIndex)
+                .putInt("ease_seq_cursor", result.nextEaseIndex)
+                .apply()
+            return result.spec
+        }
         return WallpaperFxEngine.resolveRandomSpec(
             selectedFxIdsCsv = config.selectedFxIdsCsv,
             selectedEaseIdsCsv = config.selectedEaseIdsCsv,
@@ -260,6 +339,8 @@ class WallpaperRepository private constructor(context: Context) {
     }
 
     companion object {
+        const val FAVORITES_VIRTUAL_FOLDER_ID = -2L
+
         @Volatile
         private var INSTANCE: WallpaperRepository? = null
 

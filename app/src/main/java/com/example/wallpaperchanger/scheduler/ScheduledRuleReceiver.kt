@@ -20,6 +20,9 @@ class ScheduledRuleReceiver : BroadcastReceiver() {
         val appContext = context.applicationContext
         CoroutineScope(Dispatchers.IO).launch {
             try {
+                val repo = com.example.wallpaperchanger.engine.WallpaperRepository.getInstance(appContext)
+                if (repo.getOrCreateConfig().isPaused) return@launch
+
                 val dao = WallpaperDatabase.getInstance(appContext).wallpaperDao()
                 val triggeredRule = dao.getScheduledAlarmRuleById(ruleId) ?: return@launch
                 if (!triggeredRule.isEnabled) return@launch

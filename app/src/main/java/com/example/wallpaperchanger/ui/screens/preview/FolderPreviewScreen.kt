@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.AlertDialog
@@ -115,9 +117,12 @@ import coil.request.ImageRequest
 import com.example.wallpaperchanger.core.storage.ExternalAppOpener
 import com.example.wallpaperchanger.data.local.entity.WallpaperFolderEntity
 import com.example.wallpaperchanger.data.local.entity.WallpaperImageEntity
+import com.example.wallpaperchanger.data.preferences.FavoritesStore
 import com.example.wallpaperchanger.ui.components.OpenWithAppDialog
 import com.example.wallpaperchanger.ui.viewmodel.WallpaperViewModel
 import java.io.File
+
+const val FAVORITES_FOLDER_ID = -2L
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -133,9 +138,41 @@ fun FolderPreviewScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var folder by remember { mutableStateOf<WallpaperFolderEntity?>(null) }
     val allFolders by viewModel.allFolders.collectAsState()
-    val images by remember(folderId) {
-        viewModel.observeFolderImages(folderId)
+    val favoritePaths by FavoritesStore.favorites.collectAsState()
+    val dbImages by remember(folderId) {
+        if (folderId == FAVORITES_FOLDER_ID) kotlinx.coroutines.flow.flowOf(emptyList())
+        else viewModel.observeFolderImages(folderId)
     }.collectAsState(initial = emptyList())
+    val favoriteImages by androidx.compose.runtime.produceState<List<WallpaperImageEntity>>(
+        initialValue = emptyList(),
+        folderId,
+        favoritePaths
+    ) {
+        value = if (folderId == FAVORITES_FOLDER_ID) {
+            withContext(Dispatchers.IO) {
+                favoritePaths.mapIndexedNotNull { idx, path ->
+                    val f = File(path)
+                    if (f.isFile) {
+                        WallpaperImageEntity(
+                            id = -(idx + 1L),
+                            folderId = FAVORITES_FOLDER_ID,
+                            filePath = path,
+                            fileName = f.name,
+                            lastModified = f.lastModified(),
+                            fileSize = f.length()
+                        )
+                    } else null
+                }
+            }
+        } else {
+            emptyList()
+        }
+    }
+    val images = if (folderId == FAVORITES_FOLDER_ID) favoriteImages else dbImages
+
+    LaunchedEffect(Unit) {
+        withContext(Dispatchers.IO) { FavoritesStore.loadIfNeeded(context) }
+    }
 
     val gridState = rememberLazyGridState()
     var didAutoLocate by remember(folderId, targetImagePath) { mutableStateOf(false) }
@@ -181,7 +218,17 @@ fun FolderPreviewScreen(
     }
 
     LaunchedEffect(folderId) {
-        folder = viewModel.getFolderById(folderId)
+        folder = if (folderId == FAVORITES_FOLDER_ID) {
+            WallpaperFolderEntity(
+                id = FAVORITES_FOLDER_ID,
+                groupId = -1L,
+                displayName = "我的收藏",
+                folderPath = "已收藏的壁纸",
+                isEnabled = true
+            )
+        } else {
+            viewModel.getFolderById(folderId)
+        }
     }
 
     LaunchedEffect(images, targetImagePath, didAutoLocate) {
@@ -759,6 +806,19 @@ fun FolderPreviewScreen(
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
+                        }
+                        val isFav = currentImage.filePath in favoritePaths
+                        IconButton(onClick = {
+                            val nowFav = FavoritesStore.toggle(context, currentImage.filePath)
+                            scope.launch {
+                                snackbarHostState.showSnackbar(if (nowFav) "已添加到我的收藏" else "已取消收藏")
+                            }
+                        }) {
+                            Icon(
+                                imageVector = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                contentDescription = if (isFav) "取消收藏" else "收藏",
+                                tint = if (isFav) Color(0xFFFF6B81) else Color.White.copy(alpha = 0.88f)
+                            )
                         }
                         IconButton(onClick = { viewModel.setViewerInfoAtBottom(!viewerInfoAtBottom) }) {
                             Icon(

@@ -17,12 +17,14 @@ object WallpaperControlBus {
     const val ACTION_COMMAND_NEXT_ALBUM = "com.example.wallpaperchanger.ACTION_COMMAND_NEXT_ALBUM"
     const val ACTION_COMMAND_RELOAD_SETTINGS = "com.example.wallpaperchanger.ACTION_COMMAND_RELOAD_SETTINGS"
     const val ACTION_COMMAND_SHAKE_PARTICLES = "com.example.wallpaperchanger.ACTION_COMMAND_SHAKE_PARTICLES"
+    const val ACTION_COMMAND_SCENE_GUIDE_PREVIEW = "com.example.wallpaperchanger.ACTION_COMMAND_SCENE_GUIDE_PREVIEW"
 
     const val ACTION_WALLPAPER_STATE_CHANGED = "com.example.wallpaperchanger.ACTION_WALLPAPER_STATE_CHANGED"
 
     const val EXTRA_FILE_PATH = "extra_file_path"
     const val EXTRA_GROUP_ID = "extra_group_id"
     const val EXTRA_FOLDER_IDS = "extra_folder_ids"
+    const val EXTRA_ACTIVE = "extra_active"
 
     fun requestNextWallpaper(context: Context) {
         val intent = Intent(ACTION_COMMAND_NEXT).apply {
@@ -87,6 +89,15 @@ object WallpaperControlBus {
         val intent = Intent(ACTION_COMMAND_SHAKE_PARTICLES).apply {
             setPackage(context.packageName)
             addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+        }
+        context.sendBroadcast(intent)
+    }
+
+    fun setSceneGuidePreview(context: Context, active: Boolean) {
+        val intent = Intent(ACTION_COMMAND_SCENE_GUIDE_PREVIEW).apply {
+            setPackage(context.packageName)
+            addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+            putExtra(EXTRA_ACTIVE, active)
         }
         context.sendBroadcast(intent)
     }

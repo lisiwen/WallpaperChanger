@@ -17,16 +17,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,7 +46,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -69,6 +77,17 @@ fun GroupManagerScreen(
     val folders by viewModel.allFolders.collectAsState()
     val config by viewModel.configState.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
+    val context = LocalContext.current
+    val favoritePaths by com.example.wallpaperchanger.data.preferences.FavoritesStore.favorites.collectAsState()
+    val favoritesEnabled by com.example.wallpaperchanger.data.preferences.FavoritesStore.enabledInRotation.collectAsState()
+    val effectBindings by com.example.wallpaperchanger.engine.FolderEffectBindingStore.bindings.collectAsState()
+    var bindingTarget by remember { mutableStateOf<Pair<Long, String>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.example.wallpaperchanger.data.preferences.FavoritesStore.loadIfNeeded(context)
+            com.example.wallpaperchanger.engine.FolderEffectBindingStore.load(context)
+        }
+    }
     val enabledImageTotal = folders.filter { it.isEnabled }.sumOf { it.imageCount }
 
     Scaffold(
@@ -144,13 +163,78 @@ fun GroupManagerScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    item(key = "favorites_card") {
+                        ElevatedCard(
+                            onClick = {
+                                onOpenFolderPreview(
+                                    WallpaperFolderEntity(
+                                        id = com.example.wallpaperchanger.ui.screens.preview.FAVORITES_FOLDER_ID,
+                                        groupId = -1L,
+                                        displayName = "我的收藏",
+                                        folderPath = "已收藏的壁纸",
+                                        coverImagePath = favoritePaths.firstOrNull(),
+                                        imageCount = favoritePaths.size,
+                                        isEnabled = true
+                                    )
+                                )
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Favorite,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFF5A79),
+                                    modifier = Modifier.size(28.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "我的收藏",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "${favoritePaths.size} 张已收藏壁纸${if (favoritesEnabled) " · 已加入轮播" else ""}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                val favBinding = effectBindings[com.example.wallpaperchanger.engine.WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID]
+                                IconButton(onClick = {
+                                    bindingTarget = com.example.wallpaperchanger.engine.WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID to "我的收藏"
+                                }) {
+                                    Icon(
+                                        Icons.Default.AutoAwesome,
+                                        contentDescription = "专属粒子/玻璃效果",
+                                        tint = if (favBinding != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Checkbox(
+                                    checked = favoritesEnabled,
+                                    onCheckedChange = { checked ->
+                                        com.example.wallpaperchanger.data.preferences.FavoritesStore
+                                            .setEnabledInRotation(context, checked)
+                                    }
+                                )
+                            }
+                        }
+                    }
                     items(folders, key = { it.id }) { folder ->
                         AlbumCoverCard(
                             folder = folder,
                             isActiveSingle = config.activeFolderId == folder.id,
+                            hasEffectBinding = effectBindings.containsKey(folder.id),
                             onClick = { onOpenFolderPreview(folder) },
                             onToggle = { viewModel.setFolderEnabled(folder.id, it) },
                             onSwitchNow = { viewModel.switchToFolderAndNext(folder.id) },
+                            onBindEffects = { bindingTarget = folder.id to folder.displayName },
                             onRescan = { viewModel.rescanFolder(folder) },
                             onDelete = { viewModel.deleteFolder(folder) }
                         )
@@ -160,15 +244,86 @@ fun GroupManagerScreen(
             }
         }
     }
+
+    bindingTarget?.let { (targetId, targetName) ->
+        val existing = effectBindings[targetId]
+        var pickedParticle by remember(targetId) { mutableStateOf(existing?.particlePreset) }
+        var pickedDock by remember(targetId) { mutableStateOf(existing?.dockStyle) }
+        AlertDialog(
+            onDismissRequest = { bindingTarget = null },
+            title = { Text("「$targetName」专属效果") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "切到此相册壁纸时自动应用（留空则跟随全局默认）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("粒子样式", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = pickedParticle == null,
+                            onClick = { pickedParticle = null },
+                            label = { Text("跟随全局") }
+                        )
+                        com.example.wallpaperchanger.engine.ParticlePreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = pickedParticle == preset,
+                                onClick = { pickedParticle = preset },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                    }
+                    Text("Dock 玻璃风格", style = MaterialTheme.typography.labelMedium)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FilterChip(
+                            selected = pickedDock == null,
+                            onClick = { pickedDock = null },
+                            label = { Text("跟随全局") }
+                        )
+                        com.example.wallpaperchanger.engine.DockGlassStyle.entries.forEach { st ->
+                            FilterChip(
+                                selected = pickedDock == st,
+                                onClick = { pickedDock = st },
+                                label = { Text(st.label) }
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    com.example.wallpaperchanger.engine.FolderEffectBindingStore.setBinding(
+                        context = context,
+                        folderId = targetId,
+                        particlePreset = pickedParticle,
+                        dockStyle = pickedDock
+                    )
+                    bindingTarget = null
+                }) { Text("保存") }
+            },
+            dismissButton = {
+                TextButton(onClick = { bindingTarget = null }) { Text("取消") }
+            }
+        )
+    }
 }
 
 @Composable
 private fun AlbumCoverCard(
     folder: WallpaperFolderEntity,
     isActiveSingle: Boolean,
+    hasEffectBinding: Boolean,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onSwitchNow: () -> Unit,
+    onBindEffects: () -> Unit,
     onRescan: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -255,6 +410,14 @@ private fun AlbumCoverCard(
                         shape = RoundedCornerShape(10.dp)
                     )
             ) {
+                IconButton(onClick = onBindEffects, modifier = Modifier.size(34.dp)) {
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = "专属粒子/玻璃效果",
+                        tint = if (hasEffectBinding) Color(0xFFFFE082) else Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
                 IconButton(onClick = onSwitchNow, modifier = Modifier.size(34.dp)) {
                     Icon(
                         Icons.Default.PlayArrow,

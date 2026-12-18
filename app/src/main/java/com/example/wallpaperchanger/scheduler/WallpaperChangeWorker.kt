@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.example.wallpaperchanger.core.storage.FolderScanner
+import com.example.wallpaperchanger.core.storage.WallpaperFileActions
 import com.example.wallpaperchanger.data.local.WallpaperDatabase
 import com.example.wallpaperchanger.engine.WallpaperControlBus
 import com.example.wallpaperchanger.engine.WallpaperRepository
@@ -14,6 +15,8 @@ class WallpaperChangeWorker(
 ) : CoroutineWorker(appContext, workerParams) {
 
     override suspend fun doWork(): Result {
+        WallpaperFileActions.cleanupOldTrash(applicationContext)
+
         val config = WallpaperRepository.getInstance(applicationContext).getOrCreateConfig()
         if (config.isPaused) {
             return Result.success()
@@ -31,6 +34,8 @@ class WallpaperChangeWorker(
     }
 
     private suspend fun autoRescanFoldersIfNeeded() {
+        WallpaperFileActions.cleanupOldTrash(applicationContext)
+
         val config = WallpaperRepository.getInstance(applicationContext).getOrCreateConfig()
         if (config.autoRescanHours <= 0) return
 

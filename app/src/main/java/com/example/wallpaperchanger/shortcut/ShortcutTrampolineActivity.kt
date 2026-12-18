@@ -170,6 +170,25 @@ class ShortcutTrampolineActivity : Activity() {
                 )
             }
 
+            ShortcutHelper.ACTION_TOGGLE_FAVORITE -> {
+                val appContext = applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    val path = WallpaperRepository.getInstance(appContext)
+                        .getOrCreateConfig()
+                        .currentWallpaperPath
+                    val msg = if (path.isNullOrBlank() || !File(path).isFile) {
+                        "当前暂无壁纸"
+                    } else {
+                        val nowFav = com.example.wallpaperchanger.data.preferences.FavoritesStore
+                            .toggle(appContext, path)
+                        if (nowFav) "已添加到我的收藏" else "已取消收藏"
+                    }
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+
             ShortcutHelper.ACTION_TOGGLE_PAUSE -> {
                 val appContext = applicationContext
                 CoroutineScope(Dispatchers.IO).launch {

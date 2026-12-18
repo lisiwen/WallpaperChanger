@@ -152,6 +152,30 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                 }
             }
 
+            ShortcutActionType.TOGGLE_FAVORITE -> {
+                val pendingResult = goAsync()
+                val appContext = context.applicationContext
+                CoroutineScope(Dispatchers.IO).launch {
+                    try {
+                        val path = WallpaperRepository.getInstance(appContext)
+                            .getOrCreateConfig()
+                            .currentWallpaperPath
+                        val msg = if (path.isNullOrBlank() || !File(path).isFile) {
+                            "当前暂无壁纸"
+                        } else {
+                            val nowFav = com.example.wallpaperchanger.data.preferences.FavoritesStore
+                                .toggle(appContext, path)
+                            if (nowFav) "已添加到我的收藏" else "已取消收藏"
+                        }
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(appContext, msg, Toast.LENGTH_SHORT).show()
+                        }
+                    } finally {
+                        pendingResult.finish()
+                    }
+                }
+            }
+
             ShortcutActionType.TOGGLE_PAUSE -> {
                 val pendingResult = goAsync()
                 val appContext = context.applicationContext
@@ -315,6 +339,7 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                 WidgetAppearanceMode.INVISIBLE -> {
                     views.setViewVisibility(R.id.single_widget_icon, View.INVISIBLE)
                     views.setViewVisibility(R.id.single_widget_label, View.GONE)
+                    views.setViewVisibility(R.id.single_widget_label_plain, View.GONE)
                 }
 
                 WidgetAppearanceMode.DEFAULT_ICON, WidgetAppearanceMode.CUSTOM_ICON -> {
@@ -338,10 +363,18 @@ class WallpaperSingleWidgetProvider : AppWidgetProvider() {
                     views.setViewVisibility(R.id.single_widget_icon, View.VISIBLE)
                     views.setImageViewBitmap(R.id.single_widget_icon, finalBmp)
                     if (cfg.label.isNotBlank()) {
-                        views.setViewVisibility(R.id.single_widget_label, View.VISIBLE)
-                        views.setTextViewText(R.id.single_widget_label, cfg.label)
+                        if (cfg.showLabelShadow) {
+                            views.setViewVisibility(R.id.single_widget_label, View.VISIBLE)
+                            views.setViewVisibility(R.id.single_widget_label_plain, View.GONE)
+                            views.setTextViewText(R.id.single_widget_label, cfg.label)
+                        } else {
+                            views.setViewVisibility(R.id.single_widget_label, View.GONE)
+                            views.setViewVisibility(R.id.single_widget_label_plain, View.VISIBLE)
+                            views.setTextViewText(R.id.single_widget_label_plain, cfg.label)
+                        }
                     } else {
                         views.setViewVisibility(R.id.single_widget_label, View.GONE)
+                        views.setViewVisibility(R.id.single_widget_label_plain, View.GONE)
                     }
                 }
             }

@@ -65,10 +65,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.Fullscreen
@@ -490,6 +494,7 @@ fun LargeFolderPickerCard(
 ) {
     val context = LocalContext.current
     var folders by remember { mutableStateOf<List<WallpaperFolderEntity>>(emptyList()) }
+    val favoritePaths by com.example.wallpaperchanger.data.preferences.FavoritesStore.favorites.collectAsState()
     var selectedFolderIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var initialActiveIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var hasModifiedMultiSelect by remember { mutableStateOf(false) }
@@ -497,14 +502,21 @@ fun LargeFolderPickerCard(
 
     LaunchedEffect(Unit) {
         withContext(Dispatchers.IO) {
+            val favs = com.example.wallpaperchanger.data.preferences.FavoritesStore.load(context.applicationContext)
+            val favEnabled = com.example.wallpaperchanger.data.preferences.FavoritesStore.enabledInRotation.value
             val loaded = WallpaperDatabase.getInstance(context.applicationContext)
                 .wallpaperDao()
                 .getAllFolders()
             val cfg = WallpaperRepository.getInstance(context.applicationContext).getOrCreateConfig()
-            val active = if (cfg.activeFolderId > 0L) {
+            val active = if (cfg.activeFolderId == WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID) {
+                setOf(WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID)
+            } else if (cfg.activeFolderId > 0L) {
                 setOf(cfg.activeFolderId)
             } else {
-                loaded.filter { it.isEnabled }.map { it.id }.toSet()
+                buildSet {
+                    if (favEnabled && favs.isNotEmpty()) add(WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID)
+                    addAll(loaded.filter { it.isEnabled }.map { it.id })
+                }
             }
             folders = loaded
             initialActiveIds = active
@@ -565,9 +577,9 @@ fun LargeFolderPickerCard(
                     )
                     Text(
                         text = if (hasModifiedMultiSelect) {
-                            "已勾选 ${selectedFolderIds.size} 个相册，点击底部确认多选切换"
+                            "点击左侧相册名立即单选，右侧复选框多选（已选 ${selectedFolderIds.size} 个）"
                         } else {
-                            "点击整行立即单选切换，勾选右侧复选框可多选"
+                            "点击左侧相册名立即单选切换，勾选右侧复选框可多选"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -608,6 +620,99 @@ fun LargeFolderPickerCard(
                         }
                     }
                 }
+                if (favoritePaths.isNotEmpty()) {
+                    item(key = "favorites_picker_item") {
+                        val favId = WallpaperRepository.FAVORITES_VIRTUAL_FOLDER_ID
+                        val isFavSelected = favId in selectedFolderIds
+                        val favEntity = WallpaperFolderEntity(
+                            id = favId,
+                            groupId = -1L,
+                            displayName = "我的收藏",
+                            folderPath = "FAVORITES",
+                            coverImagePath = favoritePaths.firstOrNull(),
+                            imageCount = favoritePaths.size,
+                            isEnabled = isFavSelected
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isFavSelected) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                            border = if (isFavSelected) {
+                                BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
+                            } else {
+                                null
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable { closePicker { onSelectFolder(favEntity) } }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFFF5A79).copy(alpha = 0.14f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFF5A79)
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "我的收藏",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${favoritePaths.size} 张已收藏壁纸",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            hasModifiedMultiSelect = true
+                                            selectedFolderIds = if (!isFavSelected) {
+                                                selectedFolderIds + favId
+                                            } else {
+                                                selectedFolderIds - favId
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Checkbox(
+                                        checked = isFavSelected,
+                                        onCheckedChange = null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 items(folders, key = { it.id }) { folder ->
                     val coverFile = folder.coverImagePath?.let { File(it) }?.takeIf { it.exists() }
                     val isSelected = folder.id in selectedFolderIds
@@ -627,74 +732,80 @@ fun LargeFolderPickerCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable {
-                                if (hasModifiedMultiSelect) {
-                                    selectedFolderIds = if (isSelected) {
-                                        selectedFolderIds - folder.id
-                                    } else {
-                                        selectedFolderIds + folder.id
-                                    }
-                                } else {
-                                    closePicker { onSelectFolder(folder) }
-                                }
-                            }
                     ) {
                         Row(
-                            modifier = Modifier.padding(start = 10.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            modifier = Modifier.padding(start = 4.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            if (coverFile != null) {
-                                AsyncImage(
-                                    model = ImageRequest.Builder(context)
-                                        .data(coverFile)
-                                        .size(140)
-                                        .build(),
-                                    contentDescription = folder.displayName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                )
-                            } else {
-                                Box(
-                                    modifier = Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(MaterialTheme.colorScheme.surface),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        Icons.Default.Folder,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.secondary
+                            Row(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { closePicker { onSelectFolder(folder) } }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (coverFile != null) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(coverFile)
+                                            .size(140)
+                                            .build(),
+                                        contentDescription = folder.displayName,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(MaterialTheme.colorScheme.surface),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Folder,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.secondary
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.displayName,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${folder.imageCount} 张图片",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = folder.displayName,
-                                    fontWeight = FontWeight.Medium,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "${folder.imageCount} 张图片",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        hasModifiedMultiSelect = true
+                                        selectedFolderIds = if (!isSelected) {
+                                            selectedFolderIds + folder.id
+                                        } else {
+                                            selectedFolderIds - folder.id
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Checkbox(
+                                    checked = isSelected,
+                                    onCheckedChange = null
                                 )
                             }
-                            Checkbox(
-                                checked = isSelected,
-                                onCheckedChange = { checked ->
-                                    hasModifiedMultiSelect = true
-                                    selectedFolderIds = if (checked) {
-                                        selectedFolderIds + folder.id
-                                    } else {
-                                        selectedFolderIds - folder.id
-                                    }
-                                }
-                            )
                         }
                     }
                 }
@@ -778,7 +889,10 @@ fun WallpaperQuickMenuCard(
     var showMovePicker by remember { mutableStateOf(false) }
     var showQuickPinPicker by remember { mutableStateOf(false) }
     var showBigViewer by remember { mutableStateOf(false) }
+    var viewerFavoritesOnly by remember { mutableStateOf(false) }
     var showParallaxDebug by remember { mutableStateOf(false) }
+    var parallaxDebugTab by remember { mutableStateOf(0) }
+    var showQuickPresetStrip by remember { mutableStateOf<String?>(null) } // "particle" | "dock" | null
     var confirmDelete by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var currentWallpaperMeta by remember { mutableStateOf<String?>(null) }
@@ -821,6 +935,7 @@ fun WallpaperQuickMenuCard(
         WallpaperPopupViewer(
             initialPath = currentWallpaperPath,
             folders = folders,
+            favoritesOnly = viewerFavoritesOnly,
             onDismiss = { showBigViewer = false }
         )
         return
@@ -828,6 +943,7 @@ fun WallpaperQuickMenuCard(
 
     if (showParallaxDebug) {
         ParallaxDebugOverlayCard(
+            initialTab = parallaxDebugTab,
             onBack = { showParallaxDebug = false },
             onDismiss = { closeMenu() }
         )
@@ -1336,8 +1452,30 @@ fun WallpaperQuickMenuCard(
                         })
                         add(QuickMenuTile("wp_folder", "选文件夹", Icons.Default.Folder, onClick = onOpenFolderPicker))
                         add(QuickMenuTile("wp_pick", "选壁纸", Icons.Default.Image, onClick = onOpenWallpaperPicker))
+                        add(QuickMenuTile("wp_favorites", "我的收藏", Icons.Default.Favorite) {
+                            viewerFavoritesOnly = true
+                            showBigViewer = true
+                        })
+                        if (!currentWallpaperPath.isNullOrBlank()) {
+                            val curPath = currentWallpaperPath!!
+                            add(QuickMenuTile("wp_toggle_fav", "收藏当前", Icons.Default.FavoriteBorder) {
+                                scope.launch(Dispatchers.IO) {
+                                    val nowFav = com.example.wallpaperchanger.data.preferences.FavoritesStore
+                                        .toggle(context.applicationContext, curPath)
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(
+                                            context,
+                                            if (nowFav) "已添加到我的收藏" else "已取消收藏",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                                if (autoCloseMenu) closeMenu()
+                            })
+                        }
                         if (!currentWallpaperPath.isNullOrBlank()) {
                             add(QuickMenuTile("wp_big_viewer", "大图查看", Icons.Default.Fullscreen) {
+                                viewerFavoritesOnly = false
                                 showBigViewer = true
                             })
                             add(QuickMenuTile("wp_locate", "应用内查看", Icons.Default.ImageSearch) {
@@ -1402,7 +1540,18 @@ fun WallpaperQuickMenuCard(
                             onOpenWallpaperSettings()
                             closeMenu()
                         })
+                        add(QuickMenuTile("wp_particle_preset", "粒子预设", Icons.Default.AutoAwesome) {
+                            showQuickPresetStrip = if (showQuickPresetStrip == "particle") null else "particle"
+                        })
+                        add(QuickMenuTile("wp_dock_preset", "Dock 预设", Icons.Default.Tune) {
+                            showQuickPresetStrip = if (showQuickPresetStrip == "dock") null else "dock"
+                        })
                         add(QuickMenuTile("wp_3d_debug", "粒子调试", Icons.Default.Tune) {
+                            parallaxDebugTab = 0
+                            showParallaxDebug = true
+                        })
+                        add(QuickMenuTile("wp_dock_debug", "玻璃 Dock", Icons.Default.Tune) {
+                            parallaxDebugTab = 1
                             showParallaxDebug = true
                         })
                         add(QuickMenuTile(
@@ -1453,6 +1602,87 @@ fun WallpaperQuickMenuCard(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(modifier = Modifier.height(6.dp))
+                    }
+
+                    if (showQuickPresetStrip == "particle") {
+                        val pCfg by com.example.wallpaperchanger.engine.ParallaxConfigStore.state.collectAsState()
+                        LaunchedEffect(Unit) {
+                            com.example.wallpaperchanger.engine.ParallaxConfigStore.load(context)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.example.wallpaperchanger.engine.ParticlePreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = pCfg.particlePreset == preset,
+                                    onClick = {
+                                        com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
+                                            context, pCfg.copy(particlePreset = preset), notifyService = true
+                                        )
+                                    },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                            pCfg.customSlots.forEach { slot ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        com.example.wallpaperchanger.engine.ParallaxConfigStore.save(
+                                            context, pCfg.applyCustomSlot(slot), notifyService = true
+                                        )
+                                    },
+                                    label = { Text("★ ${slot.name}") }
+                                )
+                            }
+                        }
+                    } else if (showQuickPresetStrip == "dock") {
+                        val gCfg by com.example.wallpaperchanger.engine.LiquidGlassConfigStore.state.collectAsState()
+                        LaunchedEffect(Unit) {
+                            com.example.wallpaperchanger.engine.LiquidGlassConfigStore.load(context)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = !gCfg.enabled,
+                                onClick = {
+                                    com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                        context, gCfg.copy(enabled = false), notifyService = true
+                                    )
+                                },
+                                label = { Text("关闭 Dock") }
+                            )
+                            com.example.wallpaperchanger.engine.DockThemePreset.entries.forEach { preset ->
+                                FilterChip(
+                                    selected = gCfg.enabled && gCfg.style == preset.style,
+                                    onClick = {
+                                        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                            context, gCfg.applyThemePreset(preset), notifyService = true
+                                        )
+                                    },
+                                    label = { Text(preset.label) }
+                                )
+                            }
+                            gCfg.customSlots.forEach { slot ->
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(
+                                            context, gCfg.applyCustomSlot(slot), notifyService = true
+                                        )
+                                    },
+                                    label = { Text("★ ${slot.name}") }
+                                )
+                            }
+                        }
                     }
 
                     @OptIn(ExperimentalFoundationApi::class)
@@ -1548,11 +1778,13 @@ fun WallpaperQuickMenuCard(
 private fun WallpaperPopupViewer(
     initialPath: String?,
     folders: List<WallpaperFolderEntity>,
+    favoritesOnly: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
+    val favoritePaths by com.example.wallpaperchanger.data.preferences.FavoritesStore.favorites.collectAsState()
     var images by remember { mutableStateOf<List<WallpaperImageEntity>>(emptyList()) }
     var currentIndex by remember { mutableIntStateOf(0) }
     var currentScale by remember { mutableFloatStateOf(1f) }
@@ -1564,11 +1796,28 @@ private fun WallpaperPopupViewer(
     var confirmDelete by remember { mutableStateOf(false) }
     var resolutionText by remember { mutableStateOf("") }
 
-    LaunchedEffect(initialPath) {
+    LaunchedEffect(initialPath, favoritesOnly) {
         val loaded = withContext(Dispatchers.IO) {
-            WallpaperDatabase.getInstance(context.applicationContext)
-                .wallpaperDao()
-                .getAllEnabledFolderImages()
+            val favs = com.example.wallpaperchanger.data.preferences.FavoritesStore.load(context.applicationContext)
+            if (favoritesOnly) {
+                favs.mapIndexedNotNull { idx, path ->
+                    val f = File(path)
+                    if (f.isFile) {
+                        WallpaperImageEntity(
+                            id = -(idx + 1L),
+                            folderId = -2L,
+                            filePath = path,
+                            fileName = f.name,
+                            lastModified = f.lastModified(),
+                            fileSize = f.length()
+                        )
+                    } else null
+                }
+            } else {
+                WallpaperDatabase.getInstance(context.applicationContext)
+                    .wallpaperDao()
+                    .getAllEnabledFolderImages()
+            }
         }
         images = loaded
         val idx = initialPath?.let { p -> loaded.indexOfFirst { it.filePath == p } } ?: -1
@@ -2028,6 +2277,21 @@ private fun WallpaperPopupViewer(
                         }
                     }
 
+                    val isFav = currentPath != null && currentPath in favoritePaths
+                    DockAction(
+                        icon = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                        label = if (isFav) "已收藏" else "收藏",
+                        tint = if (isFav) Color(0xFFFF6B81) else Color.White
+                    ) {
+                        val p = currentPath ?: return@DockAction
+                        val nowFav = com.example.wallpaperchanger.data.preferences.FavoritesStore.toggle(context, p)
+                        Toast.makeText(context, if (nowFav) "已添加到我的收藏" else "已取消收藏", Toast.LENGTH_SHORT).show()
+                        if (favoritesOnly && !nowFav) {
+                            images = images.filterNot { it.filePath == p }
+                            if (images.isEmpty()) onDismiss()
+                        }
+                    }
+
                     DockAction(
                         icon = Icons.AutoMirrored.Filled.DriveFileMove,
                         label = "移动"
@@ -2154,6 +2418,7 @@ private fun WallpaperPopupViewer(
 
 @Composable
 private fun ParallaxDebugOverlayCard(
+    initialTab: Int = 0,
     onBack: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -2162,7 +2427,10 @@ private fun ParallaxDebugOverlayCard(
     val savedGlassConfig by com.example.wallpaperchanger.engine.LiquidGlassConfigStore.state.collectAsState()
     var config by remember(savedConfig) { mutableStateOf(savedConfig) }
     var glassConfig by remember(savedGlassConfig) { mutableStateOf(savedGlassConfig) }
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab.coerceIn(0, 1)) }
+    var alignTop by remember(activeTab) { mutableStateOf(activeTab == 1) }
     var activeSliderKey by remember { mutableStateOf<String?>(null) }
+    var editingDockSlot by remember { mutableStateOf<com.example.wallpaperchanger.engine.CustomDockSlot?>(null) }
 
     LaunchedEffect(Unit) {
         config = com.example.wallpaperchanger.engine.ParallaxConfigStore.load(context)
@@ -2188,8 +2456,14 @@ private fun ParallaxDebugOverlayCard(
     }
 
     LaunchedEffect(activeSliderKey) {
+        val showGuide = activeSliderKey == "pSceneOrigin" || activeSliderKey == "pSceneSpread"
+        com.example.wallpaperchanger.engine.WallpaperControlBus.setSceneGuidePreview(context, showGuide)
         if (activeSliderKey == null) {
-            com.example.wallpaperchanger.engine.WallpaperControlBus.notifySettingsChanged(context)
+            if (activeTab == 0) {
+                com.example.wallpaperchanger.engine.ParallaxConfigStore.save(context, config, notifyService = true)
+            } else {
+                com.example.wallpaperchanger.engine.LiquidGlassConfigStore.save(context, glassConfig, notifyService = true)
+            }
         }
     }
 
@@ -2203,13 +2477,28 @@ private fun ParallaxDebugOverlayCard(
         label = "overlayCardBgAlpha"
     )
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+    ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
         color = Color(0xFF141821).copy(alpha = cardBgAlpha),
         contentColor = Color.White,
         modifier = Modifier
+            .align(if (alignTop) Alignment.TopCenter else Alignment.BottomCenter)
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 12.dp)
+            .padding(horizontal = 12.dp, vertical = if (alignTop) 36.dp else 16.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
     ) {
         Column(
             modifier = Modifier
@@ -2226,7 +2515,7 @@ private fun ParallaxDebugOverlayCard(
             ) {
                 Column {
                     Text(
-                        text = "重力粒子桌面调试",
+                        text = if (activeTab == 0) "重力粒子桌面调试" else "桌面玻璃 Dock 调试",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = Color.White
@@ -2238,6 +2527,15 @@ private fun ParallaxDebugOverlayCard(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = if (alignTop) "置底" else "置顶",
+                        color = Color.White.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { alignTop = !alignTop }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
                     Text(
                         text = "返回",
                         color = MaterialTheme.colorScheme.primary,
@@ -2263,35 +2561,72 @@ private fun ParallaxDebugOverlayCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .alpha(chromeAlpha),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = activeTab == 0,
+                    onClick = { activeTab = 0 },
+                    label = { Text("粒子飘落") }
+                )
+                FilterChip(
+                    selected = activeTab == 1,
+                    onClick = { activeTab = 1 },
+                    label = { Text("玻璃 Dock") }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(chromeAlpha),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                FilledTonalButton(
-                    onClick = {
-                        com.example.wallpaperchanger.engine.WallpaperControlBus.requestShakeParticles(context)
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("模拟阵风", maxLines = 1)
-                }
-                FilledTonalButton(
-                    onClick = {
-                        applyAndSave(com.example.wallpaperchanger.engine.ParallaxEffectConfig())
-                        applyAndSaveGlass(com.example.wallpaperchanger.engine.LiquidGlassBoxConfig())
-                        Toast.makeText(context, "已恢复默认粒子与液态玻璃参数", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("恢复默认", maxLines = 1)
+                if (activeTab == 0) {
+                    FilledTonalButton(
+                        onClick = {
+                            com.example.wallpaperchanger.engine.WallpaperControlBus.requestShakeParticles(context)
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("模拟阵风", maxLines = 1)
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            applyAndSave(com.example.wallpaperchanger.engine.ParallaxEffectConfig())
+                            Toast.makeText(context, "已恢复默认粒子参数", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("恢复默认", maxLines = 1)
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = {
+                            applyAndSaveGlass(
+                                com.example.wallpaperchanger.engine.LiquidGlassBoxConfig(
+                                    enabled = glassConfig.enabled,
+                                    showBox = true,
+                                    customSlots = glassConfig.customSlots
+                                )
+                            )
+                            Toast.makeText(context, "已恢复默认玻璃 Dock 参数", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("恢复默认玻璃 Dock 参数", maxLines = 1)
+                    }
                 }
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 360.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 340.dp)
+                    .verticalScroll(rememberScrollState(), enabled = activeSliderKey == null),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                if (activeTab == 0) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -2306,6 +2641,35 @@ private fun ParallaxDebugOverlayCard(
                             label = { Text(preset.label) }
                         )
                     }
+                    config.customSlots.forEach { slot ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { applyAndSave(config.applyCustomSlot(slot)) },
+                            label = { Text("★ ${slot.name}") },
+                            trailingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "删除${slot.name}",
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable {
+                                            applyAndSave(config.deleteCustomSlot(slot.slotIndex))
+                                            Toast.makeText(context, "已删除${slot.name}", Toast.LENGTH_SHORT).show()
+                                        }
+                                )
+                            }
+                        )
+                    }
+                    for (idx in 1..2) {
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                applyAndSave(config.saveToCustomSlot(idx))
+                                Toast.makeText(context, "已保存预设 $idx", Toast.LENGTH_SHORT).show()
+                            },
+                            label = { Text("+ 存预设$idx") }
+                        )
+                    }
                 }
 
                 if (config.particlePreset != com.example.wallpaperchanger.engine.ParticlePreset.OFF) {
@@ -2313,11 +2677,11 @@ private fun ParallaxDebugOverlayCard(
                         key = "pSize",
                         activeKey = activeSliderKey,
                         label = "粒子大小",
-                        valueText = "${(config.particleSizeScale * 100).toInt()}%",
+                        valueText = "${(config.particleSizeScale * 100).roundToInt()}%",
                         value = config.particleSizeScale,
                         range = 0.5f..2.2f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSave(config.copy(particleSizeScale = it)) }
+                        onValueChange = { applyAndSave(config.copy(particleSizeScale = (it * 100f).roundToInt() / 100f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "pCount",
@@ -2327,37 +2691,37 @@ private fun ParallaxDebugOverlayCard(
                         value = config.particleCount.toFloat(),
                         range = 10f..300f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSave(config.copy(particleCount = it.toInt().coerceIn(0, 300))) }
+                        onValueChange = { applyAndSave(config.copy(particleCount = it.roundToInt().coerceIn(0, 300))) }
                     )
                     OverlayGhostSliderRow(
                         key = "pSpeed",
                         activeKey = activeSliderKey,
                         label = "下落速度",
-                        valueText = "${(config.fallSpeedScale * 100).toInt()}%",
+                        valueText = "${(config.fallSpeedScale * 100).roundToInt()}%",
                         value = config.fallSpeedScale,
                         range = 0.3f..2.5f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSave(config.copy(fallSpeedScale = it)) }
+                        onValueChange = { applyAndSave(config.copy(fallSpeedScale = (it * 100f).roundToInt() / 100f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "pStack",
                         activeKey = activeSliderKey,
                         label = "堆积高度",
-                        valueText = "${(config.maxStackHeightRatio * 100).toInt()}%",
+                        valueText = "${(config.maxStackHeightRatio * 100).roundToInt()}%",
                         value = config.maxStackHeightRatio,
-                        range = 0.01f..0.20f,
+                        range = 0.01f..0.12f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSave(config.copy(maxStackHeightRatio = it)) }
+                        onValueChange = { applyAndSave(config.copy(maxStackHeightRatio = (it * 100f).roundToInt() / 100f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "pCorner",
                         activeKey = activeSliderKey,
                         label = "底部圆角",
-                        valueText = "${config.stackCornerRadiusDp.toInt()}dp",
+                        valueText = "${config.stackCornerRadiusDp.roundToInt()}dp",
                         value = config.stackCornerRadiusDp,
                         range = 0f..48f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSave(config.copy(stackCornerRadiusDp = it)) }
+                        onValueChange = { applyAndSave(config.copy(stackCornerRadiusDp = it.roundToInt().toFloat())) }
                     )
                     Row(
                         modifier = Modifier
@@ -2391,7 +2755,114 @@ private fun ParallaxDebugOverlayCard(
                             )
                         }
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.wallpaperchanger.engine.ParticleContainerMode.entries.forEach { cMode ->
+                            FilterChip(
+                                selected = config.containerMode == cMode,
+                                onClick = { applyAndSave(config.copy(containerMode = cMode)) },
+                                label = { Text(cMode.label) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("重力倾斜风吹效果", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = config.gravityWindEnabled,
+                            onCheckedChange = { applyAndSave(config.copy(gravityWindEnabled = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("手部触摸粒子反馈", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = config.touchFeedbackEnabled,
+                            onCheckedChange = { applyAndSave(config.copy(touchFeedbackEnabled = it)) }
+                        )
+                    }
+                    if (config.touchFeedbackEnabled) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .alpha(chromeAlpha),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            com.example.wallpaperchanger.engine.ParticleTouchMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = config.touchFeedbackMode == mode,
+                                    onClick = { applyAndSave(config.copy(touchFeedbackMode = mode)) },
+                                    label = { Text(mode.label) }
+                                )
+                            }
+                        }
+                        OverlayGhostSliderRow(
+                            key = "pTouchStrength",
+                            activeKey = activeSliderKey,
+                            label = "触摸反馈力度",
+                            valueText = "${(config.touchFeedbackStrength * 100f).roundToInt()}%",
+                            value = config.touchFeedbackStrength,
+                            range = 0.3f..2.0f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { applyAndSave(config.copy(touchFeedbackStrength = (it * 100f).roundToInt() / 100f)) }
+                        )
+                        OverlayGhostSliderRow(
+                            key = "pTouchRadius",
+                            activeKey = activeSliderKey,
+                            label = "触摸感应半径",
+                            valueText = "${config.touchRadiusDp.roundToInt()}dp",
+                            value = config.touchRadiusDp,
+                            range = 60f..220f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { applyAndSave(config.copy(touchRadiusDp = it.roundToInt().toFloat())) }
+                        )
+                    }
+                    if (config.containerMode == com.example.wallpaperchanger.engine.ParticleContainerMode.FULLSCREEN &&
+                        (config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.FIREFLY ||
+                        config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.KOI_POND ||
+                        config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.BUBBLE ||
+                        config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.AURORA_STAR ||
+                        config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.BUTTERFLY ||
+                        config.particlePreset == com.example.wallpaperchanger.engine.ParticlePreset.JELLYFISH)
+                    ) {
+                        OverlayGhostSliderRow(
+                            key = "pSceneOrigin",
+                            activeKey = activeSliderKey,
+                            label = "底部出现位置",
+                            valueText = "${(config.sceneOriginBottomRatio * 100f).roundToInt()}%",
+                            value = config.sceneOriginBottomRatio,
+                            range = 0f..0.80f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { applyAndSave(config.copy(sceneOriginBottomRatio = (it * 100f).roundToInt() / 100f)) }
+                        )
+                        OverlayGhostSliderRow(
+                            key = "pSceneSpread",
+                            activeKey = activeSliderKey,
+                            label = "扩散最远距离",
+                            valueText = "${(config.sceneSpreadRatio * 100f).roundToInt()}%",
+                            value = config.sceneSpreadRatio,
+                            range = 0.05f..1.0f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { applyAndSave(config.copy(sceneSpreadRatio = (it * 100f).roundToInt() / 100f)) }
+                        )
+                    }
                 }
+                } else {
 
                 // Liquid Glass Box works standalone even when particles are OFF
                 Row(
@@ -2401,7 +2872,7 @@ private fun ParallaxDebugOverlayCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("液态玻璃停落框（iOS 26）", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                    Text("桌面玻璃 Dock 栏", color = Color.White, style = MaterialTheme.typography.labelMedium)
                     Switch(
                         checked = glassConfig.enabled,
                         onCheckedChange = { applyAndSaveGlass(glassConfig.copy(enabled = it)) }
@@ -2411,106 +2882,424 @@ private fun ParallaxDebugOverlayCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .alpha(chromeAlpha),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.wallpaperchanger.engine.DockGlassStyle.entries.forEach { st ->
+                            FilterChip(
+                                selected = glassConfig.style == st,
+                                onClick = { applyAndSaveGlass(glassConfig.copy(style = st)) },
+                                label = { Text(st.label) }
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
                             .alpha(chromeAlpha),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("显示液态玻璃框体", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Text("显示玻璃框体", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
                         Switch(
                             checked = glassConfig.showBox,
                             onCheckedChange = { applyAndSaveGlass(glassConfig.copy(showBox = it)) }
                         )
                     }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("解锁渐显动效", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = glassConfig.unlockFadeInEnabled,
+                            onCheckedChange = { applyAndSaveGlass(glassConfig.copy(unlockFadeInEnabled = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("自适应亮度护眼", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = glassConfig.adaptiveBrightnessEnabled,
+                            onCheckedChange = { applyAndSaveGlass(glassConfig.copy(adaptiveBrightnessEnabled = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("自动提取壁纸色", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = glassConfig.autoWallpaperTintEnabled,
+                            onCheckedChange = { applyAndSaveGlass(glassConfig.copy(autoWallpaperTintEnabled = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("自定义玻璃颜色", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = glassConfig.customTintEnabled,
+                            onCheckedChange = { applyAndSaveGlass(glassConfig.copy(customTintEnabled = it)) }
+                        )
+                    }
+                    if (glassConfig.customTintEnabled) {
+                        val presetColors = listOf(
+                            0xFFEAF4FFL to "冰晶白",
+                            0xFF93C5FDL to "晴空蓝",
+                            0xFFC4B5FDL to "极光紫",
+                            0xFFFDA4AFL to "樱花粉",
+                            0xFFFCD34DL to "香槟金",
+                            0xFF6EE7B7L to "翡翠青",
+                            0xFF1E293BL to "深曜黑"
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .alpha(chromeAlpha),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            presetColors.forEach { (hex, label) ->
+                                FilterChip(
+                                    selected = glassConfig.customTintColorHex == hex,
+                                    onClick = { applyAndSaveGlass(glassConfig.copy(customTintColorHex = hex)) },
+                                    leadingIcon = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(hex))
+                                        )
+                                    },
+                                    label = { Text(label) }
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .alpha(chromeAlpha),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("夜间自动切换暗夜曜石", color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelSmall)
+                        Switch(
+                            checked = glassConfig.autoDarkDockEnabled,
+                            onCheckedChange = { applyAndSaveGlass(glassConfig.copy(autoDarkDockEnabled = it)) }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .alpha(chromeAlpha),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.wallpaperchanger.engine.DockThemePreset.entries.forEach { preset ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { applyAndSaveGlass(glassConfig.applyThemePreset(preset)) },
+                                label = { Text(preset.label) }
+                            )
+                        }
+                        glassConfig.customSlots.forEach { slot ->
+                            FilterChip(
+                                selected = false,
+                                onClick = { applyAndSaveGlass(glassConfig.applyCustomSlot(slot)) },
+                                label = { Text("★ ${slot.name}") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Edit,
+                                        contentDescription = "编辑${slot.name}",
+                                        modifier = Modifier
+                                            .size(15.dp)
+                                            .clickable { editingDockSlot = slot }
+                                    )
+                                },
+                                trailingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "删除${slot.name}",
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .clickable {
+                                                applyAndSaveGlass(glassConfig.deleteCustomSlot(slot.slotIndex))
+                                                Toast.makeText(context, "已删除${slot.name}", Toast.LENGTH_SHORT).show()
+                                            }
+                                    )
+                                }
+                            )
+                        }
+                        for (idx in 1..2) {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    applyAndSaveGlass(glassConfig.saveToCustomSlot(idx))
+                                    Toast.makeText(context, "已保存方案 $idx", Toast.LENGTH_SHORT).show()
+                                },
+                                label = { Text("+ 存方案$idx") }
+                            )
+                        }
+                    }
                     OverlayGhostSliderRow(
                         key = "sWidth",
                         activeKey = activeSliderKey,
                         label = "框体宽度",
-                        valueText = "${(glassConfig.widthRatio * 100).toInt()}%",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", glassConfig.widthRatio * 100f),
                         value = glassConfig.widthRatio,
-                        range = 0.25f..1f,
+                        range = 0.70f..1f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(widthRatio = it)) }
+                        onValueChange = { applyAndSaveGlass(glassConfig.copy(widthRatio = (it * 1000f).roundToInt() / 1000f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "sHeight",
                         activeKey = activeSliderKey,
                         label = "框体高度",
-                        valueText = "${(glassConfig.heightRatio * 100).toInt()}%",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", glassConfig.heightRatio * 100f),
                         value = glassConfig.heightRatio,
-                        range = 0.03f..0.30f,
+                        range = 0.06f..0.20f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(heightRatio = it)) }
+                        onValueChange = { applyAndSaveGlass(glassConfig.copy(heightRatio = (it * 1000f).roundToInt() / 1000f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "sX",
                         activeKey = activeSliderKey,
                         label = "框体左右位置",
-                        valueText = "${(glassConfig.centerXRatio * 100).toInt()}%",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", glassConfig.centerXRatio * 100f),
                         value = glassConfig.centerXRatio,
-                        range = 0.10f..0.90f,
+                        range = 0.35f..0.65f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(centerXRatio = it)) }
+                        onValueChange = {
+                            val pct = (it * 1000f).roundToInt() / 1000f
+                            val snapped = if (kotlin.math.abs(pct - 0.50f) < 0.008f) 0.50f else pct
+                            applyAndSaveGlass(glassConfig.copy(centerXRatio = snapped))
+                        }
                     )
                     OverlayGhostSliderRow(
                         key = "sY",
                         activeKey = activeSliderKey,
                         label = "框体距底高度",
-                        valueText = "${(glassConfig.bottomMarginRatio * 100).toInt()}%",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", glassConfig.bottomMarginRatio * 100f),
                         value = glassConfig.bottomMarginRatio,
-                        range = 0f..0.80f,
+                        range = 0.01f..0.25f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(bottomMarginRatio = it)) }
+                        onValueChange = { applyAndSaveGlass(glassConfig.copy(bottomMarginRatio = (it * 1000f).roundToInt() / 1000f)) }
                     )
                     OverlayGhostSliderRow(
                         key = "sCorner",
                         activeKey = activeSliderKey,
                         label = "框体圆角",
-                        valueText = "${glassConfig.cornerRadiusDp.toInt()}dp",
+                        valueText = String.format(java.util.Locale.US, "%.1fdp", glassConfig.cornerRadiusDp),
                         value = glassConfig.cornerRadiusDp,
-                        range = 0f..48f,
+                        range = 0f..120f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(cornerRadiusDp = it)) }
+                        onValueChange = { applyAndSaveGlass(glassConfig.copy(cornerRadiusDp = (it * 10f).roundToInt() / 10f)) }
+                    )
+                    val mat = glassConfig.currentParams()
+                    OverlayGhostSliderRow(
+                        key = "sTint",
+                        activeKey = activeSliderKey,
+                        label = "${glassConfig.style.label} · 底色浓度",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", mat.tintOpacity * 100f),
+                        value = mat.tintOpacity,
+                        range = 0f..0.60f,
+                        onActiveChange = { activeSliderKey = it },
+                        onValueChange = { v ->
+                            applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(tintOpacity = (v * 1000f).roundToInt() / 1000f) })
+                        }
                     )
                     OverlayGhostSliderRow(
-                        key = "sOpacity",
+                        key = "sBlur",
                         activeKey = activeSliderKey,
-                        label = "玻璃磨砂透明度",
-                        valueText = "${(glassConfig.glassOpacity * 100).toInt()}%",
-                        value = glassConfig.glassOpacity,
-                        range = 0f..0.75f,
+                        label = "${glassConfig.style.label} · 磨砂模糊",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", mat.blurIntensity * 100f),
+                        value = mat.blurIntensity,
+                        range = 0f..1.5f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(glassOpacity = it)) }
+                        onValueChange = { v ->
+                            applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(blurIntensity = (v * 1000f).roundToInt() / 1000f) })
+                        }
                     )
                     OverlayGhostSliderRow(
                         key = "sRefract",
                         activeKey = activeSliderKey,
-                        label = "边缘折射强度",
-                        valueText = "${(glassConfig.refractionStrength * 100).toInt()}%",
-                        value = glassConfig.refractionStrength,
+                        label = "${glassConfig.style.label} · 边缘折射",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", mat.refractionStrength * 100f),
+                        value = mat.refractionStrength,
                         range = 0f..2.5f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(refractionStrength = it)) }
+                        onValueChange = { v ->
+                            applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(refractionStrength = (v * 1000f).roundToInt() / 1000f) })
+                        }
                     )
-                    OverlayGhostSliderRow(
-                        key = "sDisp",
-                        activeKey = activeSliderKey,
-                        label = "边缘色散强度",
-                        valueText = "${(glassConfig.dispersionStrength * 100).toInt()}%",
-                        value = glassConfig.dispersionStrength,
-                        range = 0f..2.5f,
-                        onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(dispersionStrength = it)) }
-                    )
+                    if (glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.LIQUID_GLASS ||
+                        glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.PRISMATIC_EDGE ||
+                        glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.CRYSTAL_WATER ||
+                        glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.AURORA_IRIDESCENT ||
+                        glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.WARM_AMBER_GLASS
+                    ) {
+                        OverlayGhostSliderRow(
+                            key = "sDisp",
+                            activeKey = activeSliderKey,
+                            label = "${glassConfig.style.label} · 光谱色散",
+                            valueText = String.format(java.util.Locale.US, "%.1f%%", mat.dispersionStrength * 100f),
+                            value = mat.dispersionStrength,
+                            range = 0f..2.5f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { v ->
+                                applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(dispersionStrength = (v * 1000f).roundToInt() / 1000f) })
+                            }
+                        )
+                    }
+                    if (glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.FROSTED_MATTE) {
+                        OverlayGhostSliderRow(
+                            key = "sGrain",
+                            activeKey = activeSliderKey,
+                            label = "${glassConfig.style.label} · 噪点颗粒感",
+                            valueText = String.format(java.util.Locale.US, "%.1f%%", mat.grainStrength * 100f),
+                            value = mat.grainStrength,
+                            range = 0f..1.0f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { v ->
+                                applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(grainStrength = (v * 1000f).roundToInt() / 1000f) })
+                            }
+                        )
+                    }
                     OverlayGhostSliderRow(
                         key = "sRim",
                         activeKey = activeSliderKey,
-                        label = "镜面高光亮度",
-                        valueText = "${(glassConfig.rimHighlightIntensity * 100).toInt()}%",
-                        value = glassConfig.rimHighlightIntensity,
+                        label = "${glassConfig.style.label} · 高光边强度",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", mat.rimIntensity * 100f),
+                        value = mat.rimIntensity,
                         range = 0f..2.0f,
                         onActiveChange = { activeSliderKey = it },
-                        onValueChange = { applyAndSaveGlass(glassConfig.copy(rimHighlightIntensity = it)) }
+                        onValueChange = { v ->
+                            applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(rimIntensity = (v * 1000f).roundToInt() / 1000f) })
+                        }
                     )
+                    if (glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.HYPEROS_SOFT_LIGHT ||
+                        glassConfig.style == com.example.wallpaperchanger.engine.DockGlassStyle.AURORA_IRIDESCENT
+                    ) {
+                        OverlayGhostSliderRow(
+                            key = "sAmb",
+                            activeKey = activeSliderKey,
+                            label = "${glassConfig.style.label} · 环境色融合",
+                            valueText = String.format(java.util.Locale.US, "%.1f%%", mat.ambientTintStrength * 100f),
+                            value = mat.ambientTintStrength,
+                            range = 0f..0.45f,
+                            onActiveChange = { activeSliderKey = it },
+                            onValueChange = { v ->
+                                applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(ambientTintStrength = (v * 1000f).roundToInt() / 1000f) })
+                            }
+                        )
+                    }
+                    OverlayGhostSliderRow(
+                        key = "sShadow",
+                        activeKey = activeSliderKey,
+                        label = "${glassConfig.style.label} · 投影深度",
+                        valueText = String.format(java.util.Locale.US, "%.1f%%", mat.shadowOpacity * 100f),
+                        value = mat.shadowOpacity,
+                        range = 0f..0.60f,
+                        onActiveChange = { activeSliderKey = it },
+                        onValueChange = { v ->
+                            applyAndSaveGlass(glassConfig.withUpdatedCurrentParams { it.copy(shadowOpacity = (v * 1000f).roundToInt() / 1000f) })
+                        }
+                    )
+                }
+                }
+            }
+        }
+    }
+    }
+
+    editingDockSlot?.let { slot ->
+        var nameInput by remember(slot.slotIndex) { mutableStateOf(slot.name) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = { editingDockSlot = null }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = Color(0xFF1A1F2B),
+                contentColor = Color.White,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                shadowElevation = 18.dp,
+                modifier = Modifier
+                    .fillMaxWidth(0.86f)
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "编辑 Dock 方案",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        singleLine = true,
+                        label = { Text("方案名称") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text(
+                        text = "保存后将使用当前 Dock 位置与材质参数覆盖该方案",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.72f)
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { editingDockSlot = null }
+                        ) { Text("取消") }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                val saved = glassConfig.saveToCustomSlot(
+                                    slot.slotIndex,
+                                    nameInput.trim().ifEmpty { slot.name }
+                                )
+                                applyAndSaveGlass(saved)
+                                editingDockSlot = null
+                                Toast.makeText(context, "已更新 Dock 方案", Toast.LENGTH_SHORT).show()
+                            }
+                        ) { Text("保存") }
+                    }
                 }
             }
         }
@@ -2536,19 +3325,23 @@ private fun OverlayGhostSliderRow(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text = label, color = Color.White, style = MaterialTheme.typography.labelMedium)
             Text(text = valueText, color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium)
         }
-        Slider(
+        com.example.wallpaperchanger.ui.components.PrecisionSlider(
             value = value.coerceIn(range.start, range.endInclusive),
+            range = range,
+            onDragStart = { onActiveChange(key) },
             onValueChange = {
                 onActiveChange(key)
                 onValueChange(it)
             },
-            onValueChangeFinished = { onActiveChange(null) },
-            valueRange = range
+            onValueChangeFinished = {
+                onActiveChange(null)
+            }
         )
     }
 }

@@ -249,6 +249,17 @@ object ClockWidgetRenderer {
                     (a(165) shl 24) or 0x082F49, (a(215) shl 24) or 0x0F172A, Shader.TileMode.CLAMP
                 )
                 canvas.drawRect(rect, paint)
+                if (!drawBorder) {
+                    val aura = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        shader = android.graphics.RadialGradient(
+                            w * 0.5f, h * 0.5f, max(w, h) * 0.68f,
+                            intArrayOf(0, (a(65) shl 24) or 0x22D3EE, (a(95) shl 24) or 0xA855F7),
+                            floatArrayOf(0.42f, 0.78f, 1f),
+                            Shader.TileMode.CLAMP
+                        )
+                    }
+                    canvas.drawRect(rect, aura)
+                }
                 if (drawBorder) {
                     val glowRim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.STROKE

@@ -171,11 +171,12 @@ class ShortcutOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
 
                         MODE_FOLDER_PICKER -> LargeFolderPickerCard(
                             onSelectAll = {
+                                val appCtx = applicationContext
                                 CoroutineScope(Dispatchers.IO).launch {
-                                    WallpaperRepository.getInstance(applicationContext)
+                                    WallpaperRepository.getInstance(appCtx)
                                         .updateConfig { it.copy(activeFolderId = -1L) }
+                                    WallpaperControlBus.requestNextWallpaper(appCtx)
                                 }
-                                WallpaperControlBus.requestNextWallpaper(this@ShortcutOverlayService)
                                 stopSelf()
                             },
                             onSelectFolder = { folder ->
@@ -217,9 +218,14 @@ class ShortcutOverlayService : Service(), LifecycleOwner, SavedStateRegistryOwne
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
 
-        windowManager?.addView(container, params)
-        container.post { container.requestFocus() }
-        rootContainer = container
+        try {
+            windowManager?.addView(container, params)
+            container.post { container.requestFocus() }
+            rootContainer = container
+        } catch (_: Throwable) {
+            rootContainer = null
+            stopSelf()
+        }
     }
 
     private fun removeOverlay() {

@@ -73,6 +73,14 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
+    private val _fxBehaviorOptions = MutableStateFlow(
+        com.example.wallpaperchanger.data.preferences.AppPreferences
+            .getInstance(appContext)
+            .readFxBehaviorOptionsMultiProcess()
+    )
+    val fxBehaviorOptions: StateFlow<com.example.wallpaperchanger.data.preferences.FxBehaviorOptions> =
+        _fxBehaviorOptions.asStateFlow()
+
     private val _confirmDeleteImage = MutableStateFlow(AppPreferences.getInstance(appContext).isConfirmDeleteImage())
     val confirmDeleteImage: StateFlow<Boolean> = _confirmDeleteImage.asStateFlow()
 
@@ -312,6 +320,23 @@ class WallpaperViewModel(application: Application) : AndroidViewModel(applicatio
             repository.updateConfig {
                 it.copy(fxElementScalePercent = scalePercent.coerceIn(25, 150))
             }
+            WallpaperControlBus.notifySettingsChanged(appContext)
+        }
+    }
+
+    fun updateFxBehaviorOptions(
+        sequentialMode: Boolean = _fxBehaviorOptions.value.fxSequentialMode,
+        debugLevel: com.example.wallpaperchanger.data.preferences.FxDebugLevel = _fxBehaviorOptions.value.fxDebugLevel
+    ) {
+        val next = com.example.wallpaperchanger.data.preferences.FxBehaviorOptions(
+            fxSequentialMode = sequentialMode,
+            fxDebugLevel = debugLevel
+        )
+        _fxBehaviorOptions.value = next
+        viewModelScope.launch(Dispatchers.IO) {
+            com.example.wallpaperchanger.data.preferences.AppPreferences
+                .getInstance(appContext)
+                .writeFxBehaviorOptionsMultiProcess(next)
             WallpaperControlBus.notifySettingsChanged(appContext)
         }
     }
